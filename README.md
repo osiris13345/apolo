@@ -1,0 +1,132 @@
+# Reproductor de música personalizable en Rust
+
+Reproductor de escritorio en Rust basado en:
+
+- **egui / eframe** — interfaz gráfica inmediata, fácil de restilizar.
+- **rodio** — salida de audio.
+- **symphonia** — decodificación de MP3, OGG/Vorbis, FLAC, WAV y AAC.
+- **lofty** — metadatos y portadas incrustadas.
+
+## Compilar y ejecutar
+
+```bash
+cd reproductor-music/Rust
+cargo run
+```
+
+## Uso
+
+La ventana tiene cuatro zonas: **barra superior** con el buscador y el cambio de
+tema, **panel lateral** con la navegación y las playlists, **zona central** con
+la cabecera de portada y la lista de pistas, y **barra inferior** de
+reproducción con portada, controles, progreso y volumen.
+
+- **Biblioteca**: todas las canciones guardadas, con miniatura, artista, álbum
+  y duración. El buscador de arriba filtra al instante por título, artista o
+  álbum. Clic en una fila para reproducir; **+** la añade a la playlist
+  seleccionada.
+- **Playlists**: se crean desde el campo «Nueva playlist…» del panel lateral,
+  se abren con un clic y se borran con el icono de papelera. La cabecera de la
+  playlist reproduce todo con el botón redondo o en aleatorio.
+- **Cola de reproducción**: lo que va a sonar, con opción de vaciarla.
+- **YouTube Music**: buscador, importador de enlaces y resultados; al pulsar un
+  resultado se descarga (con su carátula) y empieza a sonar.
+- **Controles**: anterior, play/pausa, siguiente, parar, repetir (`off` →
+  `todas` → `una`), aleatorio y volumen. La barra de progreso permite buscar
+  dentro de la pista.
+- Los iconos están **dibujados con vectores** (no son emoji), con animación de
+  hover; la pista que suena muestra un **ecualizador animado**.
+- La **biblioteca** y las **playlists** se guardan en `~/.local/share/music-player/`
+  (`library.txt` y `playlists.txt`) y se recuperan al abrir la app.
+
+## Colores
+
+Toda la paleta está en `CustomTheme` (`src/main.rs`): `background`, `surface`,
+`card_background`, `text`, `text_secondary`, `accent`, `accent_secondary` y
+`cover_fallback`. Cambia esos valores y la interfaz entera (degradados, botones,
+filas, barra inferior) se adapta. Arriba a la derecha hay un botón para alternar
+tema oscuro y claro.
+
+## Instalar con icono
+
+```bash
+cd reproductor-music/Rust && cargo build --release
+install -Dm755 target/release/music-player ~/.local/bin/music-player
+install -Dm644 dist/apolo.png ~/.local/share/icons/hicolor/256x256/apps/apolo.png
+install -Dm644 dist/apolo.desktop ~/.local/share/applications/apolo.desktop
+update-desktop-database ~/.local/share/applications 2>/dev/null || true
+```
+
+El icono `assets/apolo-icon.jpeg` va incrustado en el binario y se usa también
+como icono de la ventana.
+
+## YouTube Music
+
+La sección **YouTube Music** busca con [yt-dlp](https://github.com/yt-dlp/yt-dlp)
+(requiere `yt-dlp` y `ffmpeg` instalados) y reproduce al pulsar un resultado.
+La primera vez que suena una pista se descarga a `~/.cache/music-player/yt` en
+m4a (AAC); después queda en caché y funciona con seek y salto automático como
+cualquier archivo local.
+
+Con **Importar** puedes pegar la URL de una playlist, un álbum o una canción
+(hasta 100 pistas): se resuelve el enlace, se descargan todas en segundo plano y
+van apareciendo en la cola mientras se muestra `Importando 3/12…`.
+
+> YouTube Music no tiene API pública: esta integración usa yt-dlp, va contra los
+> Términos de Servicio de YouTube y puede dejar de funcionar si YouTube cambia
+> algo. Úsala solo con contenido que tengas derecho a escuchar.
+
+Las descargas nuevas guardan título, artista y carátula. Para las pistas que ya
+estaban en el caché y muestran el identificador del vídeo, usa **Reparar
+títulos de YouTube** en el panel lateral: consulta yt-dlp por cada una y guarda
+el nombre y el artista en un archivo `<id>.meta` junto al audio, de forma que se
+mantienen al reabrir la app.
+
+## Discord (Rich Presence)
+
+Muestra en tu perfil de Discord qué pista suena y el tiempo transcurrido.
+
+1. Crea una aplicación gratuita en <https://discord.com/developers/applications>
+   (botón **New Application**); el nombre que le pongas es el que verán tus
+   contactos en la actividad.
+2. Copia su **Application ID** (pestaña *General Information*).
+3. Indícalo de una de estas dos formas:
+
+   ```bash
+   DISCORD_CLIENT_ID=123456789012345678 cargo run
+   ```
+
+   o escríbelo en `~/.config/music-player/discord_client_id`.
+
+Reinicia la app y en el reproductor aparecerá «Discord: compartiendo
+actividad». Discord muestra la app como *«Playing Music Player»* con el título y
+el artista; la línea «Listening to…» al estilo Spotify solo la puede poner el
+propio Discord, no una app de terceros. Si Discord está cerrado la app sigue
+funcionando y reintenta conectarse cada 15 s.
+
+## Comprobación sin interfaz
+
+```bash
+cargo run -- --check
+```
+
+Carga `music/`, decodifica cada pista, verifica el seek y reproduce la cola de
+principio a fin comprobando el salto automático de pista. Si `yt-dlp` está
+instalado, además busca en YouTube Music y descarga y decodifica la primera
+pista. Sale con código 1 si algo falla. La carpeta incluye dos WAV de prueba
+(`tone-a.wav` estéreo, `tone-b.wav` mono).
+
+## Personalización
+
+El aspecto se controla con el struct `CustomTheme` en `src/main.rs`
+(`background`, `card_background`, `text`, `text_secondary`, `accent`,
+`cover_fallback`, `cover_size`, `spacing`). Hay dos presets, `CustomTheme::dark()`
+y `CustomTheme::light()`, que también se pueden cambiar en vivo desde la
+cabecera. La distribución de los widgets está en `App::ui_custom`.
+
+## Notas
+
+- Los formatos se decodifican en memoria antes de reproducir: pistas muy largas
+  tardan un momento en empezar y la búsqueda dentro de la pista vuelve a
+  decodificar desde el principio.
+- El formato WMA aparece en el escáner pero symphonia no lo decodifica.

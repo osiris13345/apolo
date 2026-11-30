@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=APOLO
+GenericName=Music Player
+Comment=Reproductor de música con YouTube Music y Discord
+Exec=music-player
+Icon=apolo
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;musica;player;reproductor;
+StartupWMClass=apolo
