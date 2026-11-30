@@ -9,6 +9,12 @@ use super::{
 use egui::{Align, Align2, Color32, FontId, Rect, RichText, Sense, Vec2};
 use std::path::Path;
 
+/// Rótulo pequeño de sección de la ventana de apariencia.
+fn appearance_label(ui: &mut egui::Ui, text: &str, theme: &CustomTheme) {
+    ui.label(RichText::new(text).size(9.0).color(theme.text_secondary));
+    ui.add_space(4.0);
+}
+
 /// Botón compacto de selección de la ventana de apariencia.
 fn appearance_chip(
     ui: &mut egui::Ui,
@@ -1949,12 +1955,7 @@ impl App {
             .resizable(false)
             .default_width(346.0)
             .show(ctx, |ui| {
-                ui.label(
-                    RichText::new("TEMA")
-                        .size(9.0)
-                        .color(self.theme.text_secondary),
-                );
-                ui.add_space(4.0);
+                appearance_label(ui, "TEMA", &self.theme);
                 ui.horizontal_wrapped(|ui| {
                     for kind in ThemeKind::ALL {
                         if appearance_chip(
@@ -1972,12 +1973,7 @@ impl App {
                 });
 
                 ui.add_space(10.0);
-                ui.label(
-                    RichText::new("COLOR DE ACENTO")
-                        .size(9.0)
-                        .color(self.theme.text_secondary),
-                );
-                ui.add_space(4.0);
+                appearance_label(ui, "COLOR DE ACENTO", &self.theme);
                 ui.horizontal_wrapped(|ui| {
                     for (index, palette) in ACCENTS.iter().enumerate() {
                         let (rect, response) =
@@ -2009,12 +2005,7 @@ impl App {
                 });
 
                 ui.add_space(10.0);
-                ui.label(
-                    RichText::new("DENSIDAD")
-                        .size(9.0)
-                        .color(self.theme.text_secondary),
-                );
-                ui.add_space(4.0);
+                appearance_label(ui, "DENSIDAD", &self.theme);
                 ui.horizontal(|ui| {
                     for density in Density::ALL {
                         if appearance_chip(
