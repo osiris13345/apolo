@@ -16,12 +16,15 @@ mod ui;
 use discord_rich_presence::{activity, DiscordIpc, DiscordIpcClient};
 use eframe::egui;
 use egui::{Align2, Color32, FontId, Sense, Vec2};
+use global_hotkey::hotkey::{Code, HotKey};
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use lofty::prelude::*;
 use rodio::{OutputStream, OutputStreamHandle, Sink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::formats::{FormatOptions, FormatReader, Track};
 use symphonia::core::io::MediaSourceStream;
@@ -242,6 +245,11 @@ enum Icon {
     Sun,
     Search,
     MusicNote,
+    ArrowUp,
+    ArrowDown,
+    Disc,
+    Person,
+    Equalizer,
 }
 
 impl Icon {
@@ -445,6 +453,49 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: Colo
             painter.line_segment([ip(rect, 0.50, 0.72), ip(rect, 0.50, 0.26)], stroke);
             painter.line_segment([ip(rect, 0.50, 0.28), ip(rect, 0.80, 0.38)], stroke);
         }
+        Icon::ArrowUp => {
+            painter.line_segment([ip(rect, 0.50, 0.82), ip(rect, 0.50, 0.34)], stroke);
+            arrow_head(
+                painter,
+                ip(rect, 0.50, 0.24),
+                Vec2::new(0.0, -1.0),
+                rect.width() * 0.22,
+                stroke,
+            );
+        }
+        Icon::ArrowDown => {
+            painter.line_segment([ip(rect, 0.50, 0.18), ip(rect, 0.50, 0.66)], stroke);
+            arrow_head(
+                painter,
+                ip(rect, 0.50, 0.76),
+                Vec2::new(0.0, 1.0),
+                rect.width() * 0.22,
+                stroke,
+            );
+        }
+        Icon::Disc => {
+            painter.circle_stroke(rect.center(), rect.width() * 0.36, stroke);
+            painter.circle_stroke(rect.center(), rect.width() * 0.12, stroke);
+            painter.circle_filled(rect.center(), rect.width() * 0.04, color);
+        }
+        Icon::Person => {
+            painter.circle_stroke(ip(rect, 0.50, 0.33), rect.width() * 0.16, stroke);
+            let mut arc = Vec::new();
+            for step in 0..=14 {
+                let angle = (190.0 + 5.7 * step as f32).to_radians();
+                arc.push(egui::pos2(
+                    rect.center().x + rect.width() * 0.30 * angle.cos(),
+                    rect.center().y + rect.height() * 0.22 - rect.height() * 0.28 * angle.sin(),
+                ));
+            }
+            painter.add(egui::Shape::line(arc, stroke));
+        }
+        Icon::Equalizer => {
+            for (x, level) in [(0.26_f32, 0.38_f32), (0.50, 0.68), (0.74, 0.30)] {
+                painter.line_segment([ip(rect, x, 0.14), ip(rect, x, 0.86)], stroke);
+                painter.circle_filled(ip(rect, x, level), rect.width() * 0.09, color);
+            }
+        }
     }
 }
 
@@ -635,6 +686,107 @@ fn save_library(library: &[LibraryEntry]) {
         .map(|entry| entry.path.to_string_lossy().into_owned())
         .collect();
     write_lines(&library_file(), &lines);
+}
+
+fn queue_file() -> PathBuf {
+    data_dir().join("queue.txt")
+}
+
+/// Guarda la cola (`pos=N` y una ruta por línea) para retomarla al abrir.
+fn save_queue_at(path: &Path, paths: &[PathBuf], position: usize) {
+    let mut lines = vec![format!("pos={position}")];
+    lines.extend(paths.iter().map(|p| p.to_string_lossy().into_owned()));
+    write_lines(path, &lines);
+}
+
+fn save_queue(paths: &[PathBuf], position: usize) {
+    save_queue_at(&queue_file(), paths, position);
+}
+
+fn load_queue_at(path: &Path) -> (Vec<PathBuf>, usize) {
+    let mut paths = Vec::new();
+    let mut position = 0usize;
+    for line in read_lines(path) {
+        if let Some(value) = line.strip_prefix("pos=") {
+            position = value.trim().parse().unwrap_or(0);
+        } else {
+            paths.push(PathBuf::from(line));
+        }
+    }
+    (paths, position)
+}
+
+fn load_queue() -> (Vec<PathBuf>, usize) {
+    load_queue_at(&queue_file())
+}
+
+/// Bandas del ecualizador, en Hz.
+pub const EQ_BANDS: [f32; 5] = [60.0, 230.0, 910.0, 3500.0, 14000.0];
+/// Etiquetas cortas de cada banda para la interfaz.
+pub const EQ_LABELS: [&str; 5] = ["60", "230", "910", "3.5k", "14k"];
+
+/// Ajustes del ecualizador (ganancia en dB por banda).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EqSettings {
+    pub enabled: bool,
+    pub gains: [f32; 5],
+}
+
+impl Default for EqSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            gains: [0.0; 5],
+        }
+    }
+}
+
+fn audio_settings_file() -> PathBuf {
+    data_dir().join("audio.txt")
+}
+
+fn load_audio_settings_at(path: &Path) -> (EqSettings, f32) {
+    let mut eq = EqSettings::default();
+    let mut crossfade = 0.0_f32;
+    for line in read_lines(path) {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match key.trim() {
+            "eq" => eq.enabled = value.trim().eq_ignore_ascii_case("on"),
+            "crossfade" => crossfade = value.trim().parse().unwrap_or(0.0),
+            other => {
+                if let Some(index) = other.strip_prefix("band").and_then(|i| i.parse::<usize>().ok())
+                {
+                    if let (Some(slot), Ok(gain)) =
+                        (eq.gains.get_mut(index), value.trim().parse::<f32>())
+                    {
+                        *slot = gain.clamp(-12.0, 12.0);
+                    }
+                }
+            }
+        }
+    }
+    (eq, crossfade.clamp(0.0, 12.0))
+}
+
+fn load_audio_settings() -> (EqSettings, f32) {
+    load_audio_settings_at(&audio_settings_file())
+}
+
+fn save_audio_settings_at(path: &Path, eq: &EqSettings, crossfade: f32) {
+    let mut lines = vec![
+        format!("eq={}", if eq.enabled { "on" } else { "off" }),
+        format!("crossfade={crossfade:.2}"),
+    ];
+    for (index, gain) in eq.gains.iter().enumerate() {
+        lines.push(format!("band{index}={gain:.2}"));
+    }
+    write_lines(path, &lines);
+}
+
+fn save_audio_settings(eq: &EqSettings, crossfade: f32) {
+    save_audio_settings_at(&audio_settings_file(), eq, crossfade);
 }
 
 // ---------------------------------------------------------------------------
@@ -1068,6 +1220,14 @@ fn spawn_presence_worker(
 // Estado del reproductor
 // ---------------------------------------------------------------------------
 
+/// Fundido cruzado en curso: la pista anterior sigue sonando mientras se
+/// apaga y la nueva entra subiendo el volumen.
+struct FadeState {
+    started: Instant,
+    dur: f32,
+    old: Sink,
+}
+
 #[derive(Default)]
 struct PlayerState {
     library: Vec<LibraryEntry>,
@@ -1081,6 +1241,10 @@ struct PlayerState {
     output: Option<(OutputStream, OutputStreamHandle)>,
     cover: Option<egui::TextureHandle>,
     cover_for: Option<PathBuf>,
+    /// Ajustes del ecualizador, compartidos con el audio en curso.
+    eq: Arc<Mutex<EqSettings>>,
+    /// Fundido cruzado activo (si lo hay).
+    fade: Option<FadeState>,
 }
 
 impl PlayerState {
@@ -1095,6 +1259,81 @@ impl PlayerState {
         self.queue
             .get(self.queue_position)
             .and_then(|&i| self.library.get(i))
+    }
+
+    fn entry_at(&self, position: usize) -> Option<&LibraryEntry> {
+        self.queue.get(position).and_then(|&i| self.library.get(i))
+    }
+
+    /// Corta el fundido cruzado y apaga la pista que se estaba desvaneciendo.
+    fn cancel_fade(&mut self) {
+        if let Some(fade) = self.fade.take() {
+            fade.old.stop();
+        }
+    }
+
+    /// Avanza el fundido cruzado (se llama en cada fotograma).
+    fn tick_fade(&mut self) {
+        let Some((done, _)) = self.fade.as_ref().map(|fade| {
+            let t = (fade.started.elapsed().as_secs_f32() / fade.dur).clamp(0.0, 1.0);
+            if let Some(sink) = self.sink.as_ref() {
+                sink.set_volume(self.volume * t);
+            }
+            fade.old.set_volume(self.volume * (1.0 - t));
+            (t >= 1.0, t)
+        }) else {
+            return;
+        };
+        if done {
+            self.cancel_fade();
+            if let Some(sink) = self.sink.as_ref() {
+                sink.set_volume(self.volume);
+            }
+        }
+    }
+
+    /// Arranca `position` mezclándola con la pista actual durante `secs`.
+    fn start_crossfade(&mut self, position: usize, secs: f32) -> bool {
+        if self.queue.is_empty() {
+            return false;
+        }
+        let Some(handle) = self.output.as_ref().map(|(_, h)| h.clone()) else {
+            return false;
+        };
+        let position = position.min(self.queue.len() - 1);
+        let Some(entry) = self.entry_at(position).cloned() else {
+            return false;
+        };
+        let Some((samples, sample_rate)) = decode_stereo(&entry.path, 0.0) else {
+            return false;
+        };
+        let Ok(sink) = Sink::try_new(&handle) else {
+            return false;
+        };
+        sink.append(EqSource::new(
+            StereoSource::new(samples, sample_rate),
+            sample_rate,
+            self.eq.clone(),
+        ));
+        sink.set_volume(0.0);
+        sink.play();
+
+        self.cancel_fade();
+        let Some(old) = self.sink.replace(sink) else {
+            self.sink = None;
+            return false;
+        };
+
+        self.queue_position = position;
+        self.playing = true;
+        self.cover = None;
+        self.cover_for = None;
+        self.fade = Some(FadeState {
+            started: Instant::now(),
+            dur: secs.clamp(0.3, 20.0),
+            old,
+        });
+        true
     }
 
     fn duration(&self) -> f64 {
@@ -1160,6 +1399,7 @@ impl PlayerState {
             return false;
         };
 
+        self.cancel_fade();
         if let Some(sink) = self.sink.take() {
             sink.stop();
         }
@@ -1176,7 +1416,11 @@ impl PlayerState {
                 return false;
             }
         };
-        sink.append(StereoSource::new(samples, sample_rate));
+        sink.append(EqSource::new(
+            StereoSource::new(samples, sample_rate),
+            sample_rate,
+            self.eq.clone(),
+        ));
         sink.set_volume(self.volume);
         sink.play();
 
@@ -1196,21 +1440,21 @@ impl PlayerState {
     }
 
     fn toggle_play(&mut self) {
-        match self.sink.as_ref() {
-            Some(sink) => {
-                if self.playing {
+        if self.sink.is_some() {
+            if self.playing {
+                if let Some(sink) = self.sink.as_ref() {
                     sink.pause();
-                    self.playing = false;
-                } else {
+                }
+                self.cancel_fade();
+                self.playing = false;
+            } else {
+                if let Some(sink) = self.sink.as_ref() {
                     sink.play();
-                    self.playing = true;
                 }
+                self.playing = true;
             }
-            None => {
-                if !self.queue.is_empty() {
-                    self.start_track(self.queue_position, 0.0);
-                }
-            }
+        } else if !self.queue.is_empty() {
+            self.start_track(self.queue_position, 0.0);
         }
     }
 
@@ -1229,6 +1473,7 @@ impl PlayerState {
     }
 
     fn stop(&mut self) {
+        self.cancel_fade();
         if let Some(sink) = self.sink.take() {
             sink.stop();
         }
@@ -1274,6 +1519,7 @@ impl PlayerState {
 // ---------------------------------------------------------------------------
 
 /// Acciones que la interfaz pide ejecutar tras dibujarse.
+#[derive(Clone)]
 enum Action {
     ScanDefault,
     AddFolder(String),
@@ -1300,6 +1546,10 @@ enum Action {
     OpenPlaylist(usize),
     SetVolume(f32),
     RepairYtTitles,
+    QueueMoveUp(usize),
+    QueueMoveDown(usize),
+    QueueRemove(usize),
+    PlayCollection(Vec<usize>),
 }
 
 /// Mensajes del hilo que arregla los nombres de las pistas de YouTube.
@@ -1316,9 +1566,13 @@ enum RepairMsg {
 }
 
 /// Sección que se muestra en el panel central.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum View {
     Library,
+    Albums,
+    Artists,
+    Album(String),
+    Artist(String),
     Queue,
     YouTube,
     Playlist(usize),
@@ -1369,6 +1623,20 @@ pub struct App {
     repair_rx: Option<Receiver<RepairMsg>>,
     repair_done: usize,
     repair_total: usize,
+    /// Ajustes del ecualizador (compartidos con el audio en curso).
+    eq: Arc<Mutex<EqSettings>>,
+    /// Ventana de ecualizador y fundido abierta.
+    eq_window: bool,
+    /// Segundos de fundido cruzado (0 = desactivado).
+    crossfade_secs: f32,
+    /// Gestor de teclas multimedia (se conserva vivo mientras la app funciona).
+    _hotkeys: Option<GlobalHotKeyManager>,
+    /// Acciones pedidas por las teclas multimedia, pendientes de aplicar.
+    hotkey_actions: Arc<Mutex<Vec<Action>>>,
+    /// Pide el foco del buscador en el siguiente fotograma (Ctrl+F).
+    focus_search: bool,
+    /// Firma de la cola ya guardada, para no escribir el archivo en cada frame.
+    queue_sig: u64,
 }
 
 /// Modo de repetición al terminar una pista.
@@ -1415,9 +1683,26 @@ impl App {
                 }
             }
         }
-        if !st.library.is_empty() && st.queue.is_empty() {
+        let (saved_queue, saved_position) = load_queue();
+        let mut restored = Vec::new();
+        for path in saved_queue {
+            if let Some(index) = st.library.iter().position(|entry| entry.path == path) {
+                if !restored.contains(&index) {
+                    restored.push(index);
+                }
+            }
+        }
+        if !restored.is_empty() {
+            st.queue_position = saved_position.min(restored.len() - 1);
+            st.queue = restored;
+        } else if !st.library.is_empty() {
             st.queue = (0..st.library.len()).collect();
         }
+
+        let (eq_settings, crossfade_secs) = load_audio_settings();
+        let eq = Arc::new(Mutex::new(eq_settings));
+        st.eq = eq.clone();
+        let (hotkeys, hotkey_actions) = Self::setup_media_keys(cc.egui_ctx.clone());
 
         let mut presence_status_rx = None;
         let presence = discord_client_id().map(|id| {
@@ -1464,6 +1749,13 @@ impl App {
             repair_rx: None,
             repair_done: 0,
             repair_total: 0,
+            eq,
+            eq_window: false,
+            crossfade_secs,
+            _hotkeys: hotkeys,
+            hotkey_actions,
+            focus_search: false,
+            queue_sig: 0,
         };
 
         // Conectar ya al arrancar y borrar la actividad de una sesión anterior.
@@ -1558,7 +1850,208 @@ impl App {
             }
             Action::SetVolume(volume) => self.st.set_volume(volume),
             Action::RepairYtTitles => self.start_repair(),
+            Action::QueueMoveUp(index) => {
+                if index > 0 {
+                    self.move_queue_item(index, index - 1);
+                }
+            }
+            Action::QueueMoveDown(index) => {
+                if index + 1 < self.st.queue.len() {
+                    self.move_queue_item(index, index + 1);
+                }
+            }
+            Action::QueueRemove(index) => self.remove_queue_item(index),
+            Action::PlayCollection(indices) => {
+                if !indices.is_empty() {
+                    self.st.queue = indices;
+                    self.st.queue_position = 0;
+                    self.st.start_track(0, 0.0);
+                }
+            }
         }
+    }
+
+    /// Intercambia dos pistas de la cola manteniendo sonando la misma.
+    fn move_queue_item(&mut self, from: usize, to: usize) {
+        let len = self.st.queue.len();
+        if from >= len || to >= len {
+            return;
+        }
+        let playing = self.st.queue.get(self.st.queue_position).copied();
+        self.st.queue.swap(from, to);
+        if let Some(lib) = playing {
+            if let Some(position) = self.st.queue.iter().position(|&index| index == lib) {
+                self.st.queue_position = position;
+            }
+        }
+    }
+
+    /// Quita una pista de la cola; si era la que sonaba, detiene la música.
+    fn remove_queue_item(&mut self, index: usize) {
+        if index >= self.st.queue.len() {
+            return;
+        }
+        let playing = self.st.queue.get(self.st.queue_position).copied();
+        let removed = self.st.queue.remove(index);
+        if Some(removed) == playing {
+            self.st.stop();
+            self.st.queue_position = self.st.queue_position.min(self.st.queue.len().saturating_sub(1));
+        } else if index < self.st.queue_position {
+            self.st.queue_position -= 1;
+        }
+        if self.st.queue_position >= self.st.queue.len() {
+            self.st.queue_position = 0;
+        }
+    }
+
+    /// Guarda la cola cuando cambia (retoma la reproducción al reabrir).
+    fn persist_queue(&mut self) {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.st.queue_position.hash(&mut hasher);
+        for &index in &self.st.queue {
+            if let Some(entry) = self.st.library.get(index) {
+                entry.path.hash(&mut hasher);
+            }
+        }
+        let signature = hasher.finish();
+        if signature == self.queue_sig {
+            return;
+        }
+        self.queue_sig = signature;
+        let paths: Vec<PathBuf> = self
+            .st
+            .queue
+            .iter()
+            .filter_map(|&index| self.st.library.get(index).map(|entry| entry.path.clone()))
+            .collect();
+        save_queue(&paths, self.st.queue_position);
+    }
+
+    /// Registra las teclas multimedia del teclado como atajos globales.
+    ///
+    /// El gestor avisa del evento desde su propio hilo: ahí se guarda la acción
+    /// y se pide repintar, para que funcione aunque la ventana esté minimizada.
+    fn setup_media_keys(
+        ctx: egui::Context,
+    ) -> (Option<GlobalHotKeyManager>, Arc<Mutex<Vec<Action>>>) {
+        let pending = Arc::new(Mutex::new(Vec::new()));
+        let Ok(manager) = GlobalHotKeyManager::new() else {
+            return (None, pending);
+        };
+        let mut map = Vec::new();
+        for (code, action) in [
+            (Code::MediaPlayPause, Action::PlayPause),
+            (Code::MediaTrackNext, Action::Next),
+            (Code::MediaTrackPrevious, Action::Prev),
+            (Code::MediaStop, Action::Stop),
+        ] {
+            let hotkey = HotKey::new(None, code);
+            if manager.register(hotkey).is_ok() {
+                map.push((hotkey.id(), action));
+            }
+        }
+        if map.is_empty() {
+            return (None, pending);
+        }
+
+        let queue = pending.clone();
+        let map = Arc::new(map);
+        GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
+            if event.state != HotKeyState::Pressed {
+                return;
+            }
+            if let Some((_, action)) = map.iter().find(|(id, _)| *id == event.id) {
+                if let Ok(mut items) = queue.lock() {
+                    items.push(action.clone());
+                }
+                ctx.request_repaint();
+            }
+        }));
+        (Some(manager), pending)
+    }
+
+    /// Acciones pedidas por las teclas multimedia (aunque la ventana no tenga foco).
+    fn poll_media_keys(&self) -> Vec<Action> {
+        let mut actions = Vec::new();
+        if self._hotkeys.is_none() {
+            return actions;
+        }
+        if let Ok(mut pending) = self.hotkey_actions.lock() {
+            actions.append(&mut pending);
+        }
+        actions
+    }
+
+    /// Atajos de teclado dentro de la ventana.
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        let typing = ctx.memory(|memory| memory.focused().is_some());
+        let (space, next, prev, louder, quieter, focus) = ctx.input(|input| {
+            let command = input.modifiers.command;
+            (
+                input.key_pressed(egui::Key::Space),
+                command && input.key_pressed(egui::Key::ArrowRight),
+                command && input.key_pressed(egui::Key::ArrowLeft),
+                command && input.key_pressed(egui::Key::ArrowUp),
+                command && input.key_pressed(egui::Key::ArrowDown),
+                command && input.key_pressed(egui::Key::F),
+            )
+        });
+
+        if focus {
+            self.focus_search = true;
+        }
+        if typing {
+            return;
+        }
+
+        if space {
+            self.st.toggle_play();
+        }
+        if next {
+            self.st.next_track();
+        }
+        if prev {
+            self.st.prev_track();
+        }
+        if louder {
+            self.st.set_volume(self.st.volume + 0.05);
+        }
+        if quieter {
+            self.st.set_volume(self.st.volume - 0.05);
+        }
+    }
+
+    /// Fundido cruzado automático al final de cada pista (si está activado).
+    fn maybe_crossfade(&mut self) {
+        if self.crossfade_secs < 0.5
+            || self.st.fade.is_some()
+            || !self.st.playing
+            || self.loop_mode == LoopMode::One
+            || self.st.queue.len() < 2
+        {
+            return;
+        }
+        let duration = self.st.duration();
+        let window = self.crossfade_secs as f64;
+        if duration <= window + 1.0 {
+            return;
+        }
+        let remaining = duration - self.st.elapsed();
+        if remaining > window || remaining < 0.0 {
+            return;
+        }
+        let next = if self.shuffle {
+            self.random_queue_index()
+        } else if self.st.queue_position + 1 < self.st.queue.len() {
+            self.st.queue_position + 1
+        } else if self.loop_mode == LoopMode::All {
+            0
+        } else {
+            return;
+        };
+        let secs = remaining.clamp(0.6, window) as f32;
+        self.st.start_crossfade(next, secs);
     }
 
     /// Pistas del caché de YouTube a las que les falta el nombre real.
@@ -1762,7 +2255,7 @@ impl App {
         } else {
             Some(index.min(self.playlists.len() - 1))
         };
-        self.view = match self.view {
+        self.view = match self.view.clone() {
             View::Playlist(v) if v == index => View::Library,
             View::Playlist(v) if v > index => View::Playlist(v - 1),
             other => other,
@@ -2230,9 +2723,16 @@ impl eframe::App for App {
         self.poll_repair();
         self.sync_presence();
 
-        // Al terminar una pista: repetir, aleatorio o parar según los modos.
+        self.handle_shortcuts(ctx);
+        self.st.tick_fade();
+        // Al final de una pista: fundido cruzado, repetir, aleatorio o parar.
+        self.maybe_crossfade();
         self.handle_track_end();
-        if self.st.playing
+        self.persist_queue();
+
+        if self.st.fade.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(40));
+        } else if self.st.playing
             || self.searching()
             || self.downloading.is_some()
             || self.import_rx.is_some()
@@ -2241,7 +2741,8 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
 
-        let actions = self.ui_shell(ctx);
+        let mut actions = self.poll_media_keys();
+        actions.extend(self.ui_shell(ctx));
         for action in actions {
             self.apply(action);
         }
@@ -2310,6 +2811,170 @@ impl rodio::Source for StereoSource {
     fn total_duration(&self) -> Option<Duration> {
         let frames = (self.samples.len() / 2) as f64;
         Some(Duration::from_secs_f64(frames / self.sample_rate.max(1) as f64))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ecualizador (filtros biquad en cascada)
+// ---------------------------------------------------------------------------
+
+/// Filtro biquad con estado interno (uno por canal y banda).
+#[derive(Clone, Copy, Debug)]
+struct Biquad {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+    x1: f32,
+    x2: f32,
+    y1: f32,
+    y2: f32,
+}
+
+impl Biquad {
+    const fn identity() -> Self {
+        Self {
+            b0: 1.0,
+            b1: 0.0,
+            b2: 0.0,
+            a1: 0.0,
+            a2: 0.0,
+            x1: 0.0,
+            x2: 0.0,
+            y1: 0.0,
+            y2: 0.0,
+        }
+    }
+
+    /// Filtro de campana ("peaking") con `q` de ancho y ganancia en dB.
+    fn peaking(sample_rate: f32, freq: f32, q: f32, gain_db: f32) -> Self {
+        if gain_db.abs() < 0.05 || sample_rate <= 0.0 {
+            return Self::identity();
+        }
+        let nyquist = sample_rate * 0.5;
+        let freq = freq.min(nyquist * 0.9).max(20.0);
+        let a = 10.0_f32.powf(gain_db / 40.0);
+        let w0 = 2.0 * std::f32::consts::PI * freq / sample_rate;
+        let alpha = w0.sin() / (2.0 * q);
+        let cos = w0.cos();
+        let a0 = 1.0 + alpha / a;
+        Self {
+            b0: (1.0 + alpha * a) / a0,
+            b1: (-2.0 * cos) / a0,
+            b2: (1.0 - alpha * a) / a0,
+            a1: (-2.0 * cos) / a0,
+            a2: (1.0 - alpha / a) / a0,
+            x1: 0.0,
+            x2: 0.0,
+            y1: 0.0,
+            y2: 0.0,
+        }
+    }
+
+    fn process(&mut self, x: f32) -> f32 {
+        let y = self.b0 * x + self.b1 * self.x1 + self.b2 * self.x2
+            - self.a1 * self.y1
+            - self.a2 * self.y2;
+        self.x2 = self.x1;
+        self.x1 = x;
+        self.y2 = self.y1;
+        self.y1 = y;
+        y
+    }
+}
+
+/// Fuente de rodio que aplica el ecualizador sin redecodificar la pista.
+struct EqSource {
+    inner: StereoSource,
+    filters: [[Biquad; 5]; 2],
+    channel: usize,
+    sample_rate: u32,
+    shared: Arc<Mutex<EqSettings>>,
+    applied: EqSettings,
+    counter: u32,
+}
+
+impl EqSource {
+    fn new(inner: StereoSource, sample_rate: u32, shared: Arc<Mutex<EqSettings>>) -> Self {
+        let applied = *shared.lock().unwrap_or_else(|error| error.into_inner());
+        let mut source = Self {
+            inner,
+            filters: [[Biquad::identity(); 5]; 2],
+            channel: 0,
+            sample_rate,
+            shared,
+            applied,
+            counter: 0,
+        };
+        source.rebuild(applied);
+        source
+    }
+
+    /// Recalcula los coeficientes; el estado de los filtros se conserva.
+    fn rebuild(&mut self, settings: EqSettings) {
+        let rate = self.sample_rate as f32;
+        for (index, freq) in EQ_BANDS.iter().enumerate() {
+            let gain = if settings.enabled {
+                settings.gains[index]
+            } else {
+                0.0
+            };
+            for channel in 0..2 {
+                let old = self.filters[channel][index];
+                let mut filter = Biquad::peaking(rate, *freq, 1.1, gain);
+                filter.x1 = old.x1;
+                filter.x2 = old.x2;
+                filter.y1 = old.y1;
+                filter.y2 = old.y2;
+                self.filters[channel][index] = filter;
+            }
+        }
+        self.applied = settings;
+    }
+}
+
+impl Iterator for EqSource {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        let sample = self.inner.next()?;
+        self.counter = self.counter.wrapping_add(1);
+        if self.counter % 512 == 0 {
+            let latest = self
+                .shared
+                .try_lock()
+                .map(|settings| *settings)
+                .unwrap_or(self.applied);
+            if latest != self.applied {
+                self.rebuild(latest);
+            }
+        }
+        let channel = self.channel;
+        self.channel ^= 1;
+        if !self.applied.enabled {
+            return Some(sample);
+        }
+        let mut value = sample;
+        for filter in self.filters[channel].iter_mut() {
+            value = filter.process(value);
+        }
+        Some(value.clamp(-1.0, 1.0))
+    }
+}
+
+impl rodio::Source for EqSource {
+    fn current_frame_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> u16 {
+        2
+    }
+    fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        self.inner.total_duration()
     }
 }
 
@@ -2545,6 +3210,25 @@ fn run_check() -> Result<(), String> {
 
     st.stop();
 
+    // Fundido cruzado: la pista 2 entra mientras la 1 se apaga.
+    if !st.start_track(0, 0.0) {
+        return Err(String::from("no se pudo iniciar la pista 1 para el fundido"));
+    }
+    if !st.start_crossfade(1, 0.6) {
+        return Err(String::from("no se pudo iniciar el fundido cruzado"));
+    }
+    if st.queue_position != 1 || st.fade.is_none() {
+        return Err(String::from("el fundido cruzado no cambió de pista"));
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    st.tick_fade();
+    if st.fade.is_some() {
+        return Err(String::from("el fundido cruzado no terminó a tiempo"));
+    }
+    println!("OK fundido cruzado: mezcla de 0,6 s y cambio a la pista 2");
+
+    st.stop();
+
     // 4. YouTube Music (solo búsqueda; descargar tarda y gasta red).
     if yt_dlp_available() {
         let results = yt_search("daft punk")?;
@@ -2604,6 +3288,62 @@ fn run_check() -> Result<(), String> {
         ));
     }
     println!("OK playlists: 2 playlists y 3 pistas guardadas y recuperadas");
+
+    // 5b. Cola: guardar posición y pistas, y volver a leerlas.
+    let queue_test = std::env::temp_dir().join("music-player-check-queue.txt");
+    let queue_paths = vec![PathBuf::from("/tmp/x.mp3"), PathBuf::from("/tmp/y.mp3")];
+    save_queue_at(&queue_test, &queue_paths, 1);
+    let (loaded_paths, loaded_pos) = load_queue_at(&queue_test);
+    let _ = std::fs::remove_file(&queue_test);
+    if loaded_paths != queue_paths || loaded_pos != 1 {
+        return Err(String::from(
+            "la cola no se guarda y recupera correctamente",
+        ));
+    }
+    println!("OK cola: 2 pistas y posición 1 guardadas y recuperadas");
+
+    // 5c. Ecualizador y fundido: ajustes guardados y filtro que realza.
+    let audio_test = std::env::temp_dir().join("music-player-check-audio.txt");
+    let eq_sample = EqSettings {
+        enabled: true,
+        gains: [3.0, 0.0, -2.0, 1.5, 4.0],
+    };
+    save_audio_settings_at(&audio_test, &eq_sample, 5.0);
+    let (eq_loaded, crossfade_loaded) = load_audio_settings_at(&audio_test);
+    let _ = std::fs::remove_file(&audio_test);
+    if eq_loaded != eq_sample || (crossfade_loaded - 5.0).abs() > 0.01 {
+        return Err(String::from(
+            "los ajustes de audio no se guardan y recuperan correctamente",
+        ));
+    }
+    println!("OK audio: ecualizador y fundido de 5 s guardados y recuperados");
+
+    let rate = 44_100u32;
+    let mut filters = [Biquad::identity(); 5];
+    for (index, freq) in EQ_BANDS.iter().enumerate() {
+        filters[index] = Biquad::peaking(rate as f32, *freq, 1.1, if index == 0 { 6.0 } else { 0.0 });
+    }
+    let mut before = 0.0f64;
+    let mut after = 0.0f64;
+    for frame in 0..rate as usize {
+        let t = frame as f32 / rate as f32;
+        let tone = 0.3 * (2.0 * std::f32::consts::PI * 60.0 * t).sin();
+        let mut value = tone;
+        for filter in filters.iter_mut() {
+            value = filter.process(value);
+        }
+        if frame > rate as usize / 2 {
+            before += (tone as f64) * (tone as f64);
+            after += (value as f64) * (value as f64);
+        }
+    }
+    let ratio = (after / before).sqrt();
+    if !(1.5..2.5).contains(&ratio) {
+        return Err(format!(
+            "el ecualizador no realza 60 Hz como esperaba (factor {ratio:.2})"
+        ));
+    }
+    println!("OK ecualizador: +6 dB en 60 Hz → señal x{ratio:.2}");
 
     // 6. Carátula en archivo aparte (miniaturas de YouTube).
     let wav = Path::new("music/tone-a.wav");

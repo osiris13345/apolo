@@ -2,7 +2,9 @@
 //! navegación y playlists, cabecera con portada grande, lista de pistas y barra
 //! de reproducción inferior.
 
-use super::{fmt_time, paint_icon, Action, App, CustomTheme, Icon, View};
+use super::{
+    fmt_time, paint_icon, save_audio_settings, Action, App, CustomTheme, Icon, View, EQ_LABELS,
+};
 use egui::{Align, Align2, Color32, FontId, Rect, RichText, Sense, Vec2};
 use std::path::Path;
 
@@ -25,6 +27,21 @@ struct TrackRow {
     seed: u64,
     lib_idx: Option<usize>,
     target: RowTarget,
+    /// Posición en la cola, si la fila pertenece a la cola editable.
+    queue_pos: Option<usize>,
+}
+
+/// Nombre del grupo para las pistas sin álbum.
+const SIN_ALBUM: &str = "Sin álbum";
+
+/// Álbum visible de una pista (o el marcador de «sin álbum»).
+fn album_label(entry: &super::LibraryEntry) -> String {
+    let value = entry.album.trim();
+    if value.is_empty() {
+        String::from(SIN_ALBUM)
+    } else {
+        value.to_string()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -275,6 +292,7 @@ impl App {
         self.ui_player_bar(ctx, &mut actions);
         self.ui_sidebar(ctx, &mut actions);
         self.ui_content(ctx, &mut actions);
+        self.ui_audio_window(ctx);
         actions
     }
 
@@ -365,8 +383,14 @@ impl App {
                                         Icon::Search,
                                         self.theme.text_secondary,
                                     );
+                                    let search_id = egui::Id::new("apolo_search");
+                                    if self.focus_search {
+                                        ui.memory_mut(|memory| memory.request_focus(search_id));
+                                        self.focus_search = false;
+                                    }
                                     ui.add(
                                         egui::TextEdit::singleline(&mut self.filter)
+                                            .id(search_id)
                                             .hint_text("Buscar en tu música…")
                                             .desired_width((search_width - 66.0).max(80.0))
                                             .frame(false),
@@ -444,6 +468,8 @@ impl App {
 
                         let views = [
                             (View::Library, Icon::Library, "Biblioteca"),
+                            (View::Albums, Icon::Disc, "Álbumes"),
+                            (View::Artists, Icon::Person, "Artistas"),
                             (View::Queue, Icon::Queue, "Cola de reproducción"),
                             (View::YouTube, Icon::YouTube, "YouTube Music"),
                         ];
@@ -706,7 +732,7 @@ impl App {
                 let (row, _) = ui.allocate_exact_size(Vec2::new(width, 66.0), Sense::hover());
 
                 let side_width = 234.0_f32.min(width * 0.32);
-                let right_width = 212.0_f32.min(width * 0.24);
+                let right_width = 238.0_f32.min(width * 0.26);
                 let left_rect = Rect::from_min_size(row.min, Vec2::new(side_width, row.height()));
                 let right_rect = Rect::from_min_size(
                     egui::pos2(row.right() - right_width, row.top()),
@@ -837,7 +863,7 @@ impl App {
                             self.theme.text_secondary,
                         );
                         ui.add_space(4.0);
-                        let slider_width = (right_width - 132.0).max(56.0);
+                        let slider_width = (right_width - 156.0).max(46.0);
                         if let Some(value) = seek_bar(ui, volume, slider_width, &self.theme) {
                             actions.push(Action::SetVolume(value));
                         }
@@ -879,6 +905,24 @@ impl App {
                         {
                             actions.push(Action::ToggleShuffle);
                         }
+
+                        let eq_on = self.eq.lock().unwrap_or_else(|e| e.into_inner()).enabled;
+                        if super::icon_button(
+                            ui,
+                            Icon::Equalizer,
+                            20.0,
+                            if eq_on {
+                                self.theme.accent
+                            } else {
+                                self.theme.text_secondary
+                            },
+                            eq_on,
+                        )
+                        .on_hover_text("Ecualizador y fundido cruzado")
+                        .clicked()
+                        {
+                            self.eq_window = !self.eq_window;
+                        }
                     },
                 );
             });
@@ -887,7 +931,7 @@ impl App {
     // -- Contenido -----------------------------------------------------------
 
     fn ui_content(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
-        let view = self.view;
+        let view = self.view.clone();
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -900,11 +944,15 @@ impl App {
                     .scroll_bar_visibility(
                         egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
                     )
-                    .show(ui, |ui| match view {
+                    .show(ui, |ui| match &view {
                         View::Library => self.ui_library(ui, actions),
+                        View::Albums => self.ui_albums(ui, actions),
+                        View::Artists => self.ui_artists(ui, actions),
+                        View::Album(album) => self.ui_album_detail(ui, album, actions),
+                        View::Artist(artist) => self.ui_artist_detail(ui, artist, actions),
                         View::Queue => self.ui_queue(ui, actions),
                         View::YouTube => self.ui_youtube(ui, actions),
-                        View::Playlist(index) => self.ui_playlist(ui, index, actions),
+                        View::Playlist(index) => self.ui_playlist(ui, *index, actions),
                     });
             });
     }
@@ -1106,6 +1154,7 @@ impl App {
                         seed: path_seed(&entry.path),
                         lib_idx: Some(lib_idx),
                         target: RowTarget::Playlist(index, track),
+                        queue_pos: None,
                     });
                 }
             }
@@ -1163,6 +1212,7 @@ impl App {
                     seed: path_seed(&entry.path),
                     lib_idx: Some(lib_idx),
                     target: RowTarget::Queue(position),
+                    queue_pos: Some(position),
                 });
             }
         }
@@ -1320,6 +1370,7 @@ impl App {
                 seed: text_seed(&result.id),
                 lib_idx: None,
                 target: RowTarget::Yt(index),
+                queue_pos: None,
             })
             .collect();
 
@@ -1357,8 +1408,490 @@ impl App {
                 seed: path_seed(&entry.path),
                 lib_idx: Some(index),
                 target: RowTarget::Library(index),
+                queue_pos: None,
             })
             .collect()
+    }
+
+    // -- Álbumes y artistas --------------------------------------------------
+
+    /// Agrupa la biblioteca por álbum; el nombre del grupo es también su clave.
+    fn album_groups(&self) -> Vec<(String, String, Vec<usize>)> {
+        let mut groups: Vec<(String, String, Vec<usize>)> = Vec::new();
+        for (index, entry) in self.st.library.iter().enumerate() {
+            let album = album_label(entry);
+            let artist = if entry.artist.trim().is_empty() {
+                String::from("Desconocido")
+            } else {
+                entry.artist.trim().to_string()
+            };
+            match groups.iter_mut().find(|(name, _, _)| *name == album) {
+                Some((_, _, indices)) => indices.push(index),
+                None => groups.push((album, artist, vec![index])),
+            }
+        }
+        for (_, _, indices) in groups.iter_mut() {
+            indices.sort_by(|&a, &b| {
+                self.st.library[a]
+                    .title
+                    .to_lowercase()
+                    .cmp(&self.st.library[b].title.to_lowercase())
+            });
+        }
+        groups.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+        groups
+    }
+
+    /// Agrupa la biblioteca por artista, de más a menos canciones.
+    fn artist_groups(&self) -> Vec<(String, Vec<usize>)> {
+        let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+        for (index, entry) in self.st.library.iter().enumerate() {
+            let artist = if entry.artist.trim().is_empty() {
+                String::from("Desconocido")
+            } else {
+                entry.artist.trim().to_string()
+            };
+            match groups.iter_mut().find(|(name, _)| *name == artist) {
+                Some((_, indices)) => indices.push(index),
+                None => groups.push((artist, vec![index])),
+            }
+        }
+        groups.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+        groups
+    }
+
+    /// Filas de lista para una selección de índices de la biblioteca.
+    fn rows_for(&self, indices: &[usize]) -> Vec<TrackRow> {
+        indices
+            .iter()
+            .filter_map(|&index| {
+                let entry = self.st.library.get(index)?;
+                Some(TrackRow {
+                    title: entry.title.clone(),
+                    artist: if entry.artist.is_empty() {
+                        String::from("Desconocido")
+                    } else {
+                        entry.artist.clone()
+                    },
+                    album: entry.album.clone(),
+                    secs: entry.duration_secs,
+                    thumb: self
+                        .thumbs
+                        .get(&entry.path)
+                        .and_then(|texture| texture.as_ref())
+                        .map(|texture| texture.id()),
+                    seed: path_seed(&entry.path),
+                    lib_idx: Some(index),
+                    target: RowTarget::Library(index),
+                    queue_pos: None,
+                })
+            })
+            .collect()
+    }
+
+    fn thumb_of(&self, indices: &[usize]) -> Option<egui::TextureId> {
+        indices
+            .first()
+            .and_then(|&index| self.st.library.get(index))
+            .and_then(|entry| self.thumbs.get(&entry.path))
+            .and_then(|texture| texture.as_ref())
+            .map(|texture| texture.id())
+    }
+
+    fn seed_of(&self, indices: &[usize]) -> u64 {
+        indices
+            .first()
+            .and_then(|&index| self.st.library.get(index))
+            .map(|entry| path_seed(&entry.path))
+            .unwrap_or(9)
+    }
+
+    /// Rejilla de portadas (álbumes o artistas).
+    fn groups_grid(
+        &self,
+        ui: &mut egui::Ui,
+        items: &[(String, String, Vec<usize>)],
+        is_album: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        let width = ui.available_width();
+        let gap = 14.0;
+        let columns = (((width + gap) / 172.0).floor() as usize).clamp(2, 6);
+        let card_width = ((width - gap * (columns as f32 - 1.0)) / columns as f32)
+            .floor()
+            .max(110.0);
+
+        for chunk in items.chunks(columns) {
+            ui.horizontal(|ui| {
+                for (name, subtitle, indices) in chunk {
+                    let (rect, response) = ui.allocate_exact_size(
+                        Vec2::new(card_width, card_width + 40.0),
+                        Sense::click(),
+                    );
+                    let hover = ui
+                        .ctx()
+                        .animate_bool_with_time(response.id, response.hovered(), 0.12);
+
+                    if ui.is_rect_visible(rect) {
+                        let painter = ui.painter();
+                        if hover > 0.01 {
+                            painter.rect_filled(
+                                rect,
+                                12.0,
+                                self.theme.card_background.gamma_multiply(0.85 * hover),
+                            );
+                        }
+                        let cover_rect = Rect::from_min_size(
+                            rect.min + Vec2::splat(8.0),
+                            Vec2::splat((card_width - 16.0).max(10.0)),
+                        );
+                        draw_cover(
+                            painter,
+                            cover_rect,
+                            self.thumb_of(indices),
+                            self.seed_of(indices),
+                            10.0,
+                        );
+                        if hover > 0.05 {
+                            let center = egui::pos2(
+                                cover_rect.right() - 20.0,
+                                cover_rect.bottom() - 20.0,
+                            );
+                            painter.circle_filled(
+                                center,
+                                14.0,
+                                self.theme.accent.gamma_multiply(0.55 + 0.45 * hover),
+                            );
+                            paint_icon(
+                                painter,
+                                Rect::from_center_size(center, Vec2::splat(12.0)),
+                                Icon::Play,
+                                Color32::WHITE,
+                            );
+                        }
+                        let clip = Rect::from_min_max(
+                            egui::pos2(rect.left() + 8.0, cover_rect.bottom() + 2.0),
+                            egui::pos2(rect.right() - 8.0, rect.bottom()),
+                        );
+                        let text_painter = painter.with_clip_rect(clip);
+                        text_painter.text(
+                            egui::pos2(rect.left() + 8.0, rect.bottom() - 21.0),
+                            Align2::LEFT_CENTER,
+                            name,
+                            FontId::proportional(11.5),
+                            self.theme.text,
+                        );
+                        text_painter.text(
+                            egui::pos2(rect.left() + 8.0, rect.bottom() - 9.0),
+                            Align2::LEFT_CENTER,
+                            subtitle,
+                            FontId::proportional(9.5),
+                            self.theme.text_secondary,
+                        );
+                    }
+
+                    if response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        actions.push(Action::SetView(if is_album {
+                            View::Album(name.clone())
+                        } else {
+                            View::Artist(name.clone())
+                        }));
+                    }
+                }
+            });
+            ui.add_space(12.0);
+        }
+    }
+
+    fn ui_albums(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        let groups = self.album_groups();
+        let total_secs: f64 = self.st.library.iter().map(|entry| entry.duration_secs).sum();
+        let all: Vec<usize> = (0..self.st.library.len()).collect();
+        let cover = groups.first().map(|(_, _, indices)| self.thumb_of(indices)).unwrap_or(None);
+        let seed = groups.first().map(|(_, _, indices)| self.seed_of(indices)).unwrap_or(9);
+        let enabled = !self.st.library.is_empty();
+        self.hero(
+            ui,
+            "ÁLBUMES",
+            "Tus álbumes",
+            &format!("{} álbumes · {}", groups.len(), fmt_time(total_secs)),
+            cover,
+            seed,
+            || Action::PlayCollection(all.clone()),
+            enabled,
+            actions,
+        );
+
+        if groups.is_empty() {
+            ui.label(
+                RichText::new("Añade música para ver tus álbumes agrupados.")
+                    .size(12.0)
+                    .color(self.theme.text_secondary),
+            );
+            return;
+        }
+        self.groups_grid(ui, &groups, true, actions);
+    }
+
+    fn ui_artists(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        let groups: Vec<(String, String, Vec<usize>)> = self
+            .artist_groups()
+            .into_iter()
+            .map(|(name, indices)| {
+                let subtitle = format!("{} canciones", indices.len());
+                (name, subtitle, indices)
+            })
+            .collect();
+        let all: Vec<usize> = (0..self.st.library.len()).collect();
+        let cover = groups.first().map(|(_, _, indices)| self.thumb_of(indices)).unwrap_or(None);
+        let seed = groups.first().map(|(_, _, indices)| self.seed_of(indices)).unwrap_or(13);
+        let enabled = !self.st.library.is_empty();
+        self.hero(
+            ui,
+            "ARTISTAS",
+            "Tus artistas",
+            &format!("{} artistas", groups.len()),
+            cover,
+            seed,
+            || Action::PlayCollection(all.clone()),
+            enabled,
+            actions,
+        );
+
+        if groups.is_empty() {
+            ui.label(
+                RichText::new("Añade música para ver tus artistas.")
+                    .size(12.0)
+                    .color(self.theme.text_secondary),
+            );
+            return;
+        }
+        self.groups_grid(ui, &groups, false, actions);
+    }
+
+    fn ui_album_detail(&mut self, ui: &mut egui::Ui, album: &str, actions: &mut Vec<Action>) {
+        if ui.button("Volver a álbumes").clicked() {
+            actions.push(Action::SetView(View::Albums));
+        }
+        ui.add_space(8.0);
+
+        let indices: Vec<usize> = self
+            .st
+            .library
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| album_label(entry) == album)
+            .map(|(index, _)| index)
+            .collect();
+        let rows = self.rows_for(&indices);
+        let total: f64 = indices
+            .iter()
+            .filter_map(|&index| self.st.library.get(index))
+            .map(|entry| entry.duration_secs)
+            .sum();
+        let artist = indices
+            .first()
+            .and_then(|&index| self.st.library.get(index))
+            .map(|entry| entry.artist.clone())
+            .unwrap_or_default();
+        let cover = self.thumb_of(&indices);
+        let seed = self.seed_of(&indices);
+        let enabled = !rows.is_empty();
+        self.hero(
+            ui,
+            "ÁLBUM",
+            album,
+            &format!("{artist} · {} pistas · {}", rows.len(), fmt_time(total)),
+            cover,
+            seed,
+            || Action::PlayCollection(indices.clone()),
+            enabled,
+            actions,
+        );
+
+        if rows.is_empty() {
+            ui.label(
+                RichText::new("Este álbum no tiene pistas disponibles.")
+                    .size(12.0)
+                    .color(self.theme.text_secondary),
+            );
+            return;
+        }
+        self.track_list(ui, &rows, actions);
+    }
+
+    fn ui_artist_detail(&mut self, ui: &mut egui::Ui, artist: &str, actions: &mut Vec<Action>) {
+        if ui.button("Volver a artistas").clicked() {
+            actions.push(Action::SetView(View::Artists));
+        }
+        ui.add_space(8.0);
+
+        let indices: Vec<usize> = self
+            .st
+            .library
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| {
+                let value = entry.artist.trim();
+                if value.is_empty() {
+                    artist == "Desconocido"
+                } else {
+                    value == artist
+                }
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let rows = self.rows_for(&indices);
+        let total: f64 = indices
+            .iter()
+            .filter_map(|&index| self.st.library.get(index))
+            .map(|entry| entry.duration_secs)
+            .sum();
+        let albums = {
+            let mut names: Vec<String> = indices
+                .iter()
+                .filter_map(|&index| self.st.library.get(index))
+                .map(album_label)
+                .collect();
+            names.sort();
+            names.dedup();
+            names.len()
+        };
+        let cover = self.thumb_of(&indices);
+        let seed = self.seed_of(&indices);
+        let enabled = !rows.is_empty();
+        self.hero(
+            ui,
+            "ARTISTA",
+            artist,
+            &format!(
+                "{} canciones · {albums} álbumes · {}",
+                rows.len(),
+                fmt_time(total)
+            ),
+            cover,
+            seed,
+            || Action::PlayCollection(indices.clone()),
+            enabled,
+            actions,
+        );
+
+        if rows.is_empty() {
+            ui.label(
+                RichText::new("Este artista no tiene pistas disponibles.")
+                    .size(12.0)
+                    .color(self.theme.text_secondary),
+            );
+            return;
+        }
+        self.track_list(ui, &rows, actions);
+    }
+
+    // -- Ventana de audio ----------------------------------------------------
+
+    fn ui_audio_window(&mut self, ctx: &egui::Context) {
+        if !self.eq_window {
+            return;
+        }
+        let mut open = true;
+        let mut settings = *self.eq.lock().unwrap_or_else(|error| error.into_inner());
+        let mut gains = settings.gains;
+        let mut crossfade = self.crossfade_secs;
+        let mut changed = false;
+
+        egui::Window::new("Audio")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(330.0)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new("ECUALIZADOR")
+                        .size(9.0)
+                        .color(self.theme.text_secondary),
+                );
+                if ui.checkbox(&mut settings.enabled, "Activar ecualizador").changed() {
+                    changed = true;
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    for (index, label) in EQ_LABELS.iter().enumerate() {
+                        ui.vertical(|ui| {
+                            if ui
+                                .add(
+                                    egui::Slider::new(&mut gains[index], -12.0..=12.0)
+                                        .vertical()
+                                        .show_value(false),
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                            ui.label(
+                                RichText::new(*label)
+                                    .size(9.0)
+                                    .color(self.theme.text_secondary),
+                            );
+                        });
+                    }
+                    ui.add_space(12.0);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new("PREAJUSTES")
+                                .size(9.0)
+                                .color(self.theme.text_secondary),
+                        );
+                        for (name, values) in [
+                            ("Plano", [0.0; 5]),
+                            ("Graves", [7.0, 4.0, 0.0, -1.0, -2.0]),
+                            ("Voz", [-3.0, -1.0, 3.0, 4.0, 1.0]),
+                            ("Rock", [5.0, 2.0, -2.0, 2.0, 5.0]),
+                        ] {
+                            if ui.button(name).clicked() {
+                                gains = values;
+                                changed = true;
+                            }
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new("FUNDIDO CRUZADO")
+                        .size(9.0)
+                        .color(self.theme.text_secondary),
+                );
+                if ui
+                    .add(
+                        egui::Slider::new(&mut crossfade, 0.0..=12.0)
+                            .max_decimals(0)
+                            .suffix(" s")
+                            .text("Entre pistas"),
+                    )
+                    .changed()
+                {
+                    changed = true;
+                }
+                ui.label(
+                    RichText::new(if crossfade < 0.5 {
+                        String::from("Desactivado")
+                    } else {
+                        format!("Se mezclan {crossfade:.0} s al final de cada pista.")
+                    })
+                    .size(9.5)
+                    .color(self.theme.text_secondary),
+                );
+            });
+
+        if changed {
+            settings.gains = gains;
+            *self.eq.lock().unwrap_or_else(|error| error.into_inner()) = settings;
+            self.crossfade_secs = crossfade;
+            save_audio_settings(&settings, crossfade);
+        }
+        self.eq_window = open;
     }
 
     fn row_action(&self, target: RowTarget) -> Action {
@@ -1371,8 +1904,11 @@ impl App {
     }
 
     fn track_list(&self, ui: &mut egui::Ui, rows: &[TrackRow], actions: &mut Vec<Action>) {
-        let width = ui.available_width();
-        let show_album = width > 620.0;
+        // Se deja un margen a la derecha para que los botones de la cola queden
+        // dentro del área interactiva del ScrollArea.
+        let width = (ui.available_width() - 16.0).max(120.0);
+        let queue_view = rows.iter().any(|row| row.queue_pos.is_some());
+        let show_album = width > 620.0 && !queue_view;
         let current_lib = self.st.queue.get(self.st.queue_position).copied();
 
         // Cabecera de columnas.
@@ -1405,7 +1941,14 @@ impl App {
                 );
             }
             painter.text(
-                egui::pos2(header.right() - 40.0, header.center().y),
+                egui::pos2(
+                    if queue_view {
+                        header.right() - 86.0
+                    } else {
+                        header.right() - 40.0
+                    },
+                    header.center().y,
+                ),
                 Align2::RIGHT_CENTER,
                 "DURACIÓN",
                 font,
@@ -1467,6 +2010,8 @@ impl App {
                 };
                 let clip_right = if show_album {
                     rect.right() - 158.0
+                } else if queue_view {
+                    rect.right() - 72.0
                 } else {
                     rect.right() - 50.0
                 };
@@ -1504,47 +2049,124 @@ impl App {
                 }
 
                 painter.text(
-                    egui::pos2(rect.right() - 40.0, rect.center().y),
+                    egui::pos2(
+                        if row.queue_pos.is_some() {
+                            rect.right() - 86.0
+                        } else {
+                            rect.right() - 40.0
+                        },
+                        rect.center().y,
+                    ),
                     Align2::RIGHT_CENTER,
                     fmt_time(row.secs),
                     FontId::proportional(10.0),
                     self.theme.text_secondary,
                 );
 
-                let plus_rect = Rect::from_center_size(
-                    egui::pos2(rect.right() - 12.0, rect.center().y),
-                    Vec2::splat(18.0),
-                );
-                let plus_hover = ui.ctx().animate_bool_with_time(
-                    response.id.with("add"),
-                    plus_rect.contains(ui.input(|i| i.pointer.hover_pos()).unwrap_or_default()),
-                    0.10,
-                );
-                if plus_hover > 0.05 {
-                    painter.circle_filled(
-                        plus_rect.center(),
-                        9.0,
-                        self.theme.accent.gamma_multiply(0.25 * plus_hover),
-                    );
-                }
-                paint_icon(
-                    painter,
-                    plus_rect.shrink(4.0),
-                    Icon::Plus,
-                    self.theme
-                        .text_secondary
-                        .gamma_multiply(0.55 + 0.45 * plus_hover),
-                );
-
-                let plus_response =
-                    ui.interact(plus_rect, response.id.with("add-click"), Sense::click());
-                if plus_response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    match row.lib_idx {
-                        Some(lib) => actions.push(Action::AddToPlaylist(lib)),
-                        None => actions.push(self.row_action(row.target)),
+                // En la cola no se dibuja el botón «+»: manda el de quitar.
+                let mut handled = row.queue_pos.is_some();
+                let mut queue_clicked = None;
+                if let Some(position) = row.queue_pos {
+                    let pointer = ui.input(|i| i.pointer.hover_pos()).unwrap_or_default();
+                    for (offset, icon) in [
+                        (56.0_f32, Icon::ArrowUp),
+                        (34.0, Icon::ArrowDown),
+                        (12.0, Icon::Trash),
+                    ] {
+                        let control = Rect::from_center_size(
+                            egui::pos2(rect.right() - offset, rect.center().y),
+                            Vec2::splat(18.0),
+                        );
+                        let control_hover = control.contains(pointer);
+                        if control_hover {
+                            painter.circle_filled(
+                                control.center(),
+                                8.5,
+                                self.theme.accent.gamma_multiply(0.22),
+                            );
+                        }
+                        paint_icon(
+                            painter,
+                            control.shrink(4.5),
+                            icon,
+                            if control_hover {
+                                self.theme.accent
+                            } else {
+                                self.theme.text_secondary
+                            },
+                        );
                     }
-                } else if response.clicked() {
-                    actions.push(self.row_action(row.target));
+                    // El clic se toma de la fila y se reparte por zonas: los
+                    // botones quedan pegados al borde y el ScrollArea recorta
+                    // widgets interactivos tan a la derecha.
+                    if response.clicked() {
+                        if let Some(point) = response.interact_pointer_pos() {
+                            let edge = rect.right();
+                            queue_clicked = if point.x > edge - 24.0 {
+                                Some(Action::QueueRemove(position))
+                            } else if point.x > edge - 46.0 {
+                                Some(Action::QueueMoveDown(position))
+                            } else if point.x > edge - 68.0 {
+                                Some(Action::QueueMoveUp(position))
+                            } else {
+                                None
+                            };
+                        }
+                    }
+                    if let Some(action) = queue_clicked {
+                        handled = true;
+                        actions.push(action);
+                    } else if response
+                        .clone()
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        handled = true;
+                        actions.push(self.row_action(row.target));
+                    }
+                }
+
+                if !handled {
+                    let plus_rect = Rect::from_center_size(
+                        egui::pos2(rect.right() - 12.0, rect.center().y),
+                        Vec2::splat(18.0),
+                    );
+                    let plus_hover = ui.ctx().animate_bool_with_time(
+                        response.id.with("add"),
+                        plus_rect.contains(
+                            ui.input(|i| i.pointer.hover_pos()).unwrap_or_default(),
+                        ),
+                        0.10,
+                    );
+                    if plus_hover > 0.05 {
+                        painter.circle_filled(
+                            plus_rect.center(),
+                            9.0,
+                            self.theme.accent.gamma_multiply(0.25 * plus_hover),
+                        );
+                    }
+                    paint_icon(
+                        painter,
+                        plus_rect.shrink(4.0),
+                        Icon::Plus,
+                        self.theme
+                            .text_secondary
+                            .gamma_multiply(0.55 + 0.45 * plus_hover),
+                    );
+
+                    let plus_response =
+                        ui.interact(plus_rect, response.id.with("add-click"), Sense::click());
+                    if plus_response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        match row.lib_idx {
+                            Some(lib) => actions.push(Action::AddToPlaylist(lib)),
+                            None => actions.push(self.row_action(row.target)),
+                        }
+                    } else if response.clicked() {
+                        actions.push(self.row_action(row.target));
+                    }
                 }
                 response.on_hover_cursor(egui::CursorIcon::PointingHand);
             }

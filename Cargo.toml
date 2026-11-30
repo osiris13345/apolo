@@ -11,6 +11,7 @@ symphonia = { version = "0.5", features = ["default", "mp3", "ogg", "flac", "wav
 lofty = "0.24"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 discord-rich-presence = "0.2"
+global-hotkey = "0.10.0"
 
 [profile.release]
 opt-level = 3

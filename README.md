@@ -28,16 +28,37 @@ reproducción con portada, controles, progreso y volumen.
 - **Playlists**: se crean desde el campo «Nueva playlist…» del panel lateral,
   se abren con un clic y se borran con el icono de papelera. La cabecera de la
   playlist reproduce todo con el botón redondo o en aleatorio.
-- **Cola de reproducción**: lo que va a sonar, con opción de vaciarla.
+- **Álbumes** y **Artistas**: portadas agrupadas; al abrir una se ven sus
+  pistas y el botón redondo reproduce el grupo entero.
+- **Cola de reproducción**: lo que va a sonar, con opción de vaciarla. Cada
+  fila tiene ↑ y ↓ para moverla y ✕ para quitarla (si quitas la que suena, la
+  música se detiene). La cola y la posición se guardan al cerrar.
 - **YouTube Music**: buscador, importador de enlaces y resultados; al pulsar un
   resultado se descarga (con su carátula) y empieza a sonar.
 - **Controles**: anterior, play/pausa, siguiente, parar, repetir (`off` →
   `todas` → `una`), aleatorio y volumen. La barra de progreso permite buscar
-  dentro de la pista.
+  dentro de la pista. El botón de ecualizador de la barra abre los ajustes de
+  audio.
+- **Teclas multimedia** del teclado (play/pausa, anterior, siguiente, parar)
+  funcionan aunque la ventana no tenga el foco. Con la ventana activa: `Espacio`
+  reproduce o pausa, `Ctrl+←`/`Ctrl+→` cambian de pista, `Ctrl+↑`/`Ctrl+↓` suben
+  o bajan el volumen y `Ctrl+F` enfoca el buscador.
 - Los iconos están **dibujados con vectores** (no son emoji), con animación de
   hover; la pista que suena muestra un **ecualizador animado**.
-- La **biblioteca** y las **playlists** se guardan en `~/.local/share/music-player/`
-  (`library.txt` y `playlists.txt`) y se recuperan al abrir la app.
+- La **biblioteca**, las **playlists**, la **cola** y los ajustes de audio se
+  guardan en `~/.local/share/music-player/` (`library.txt`, `playlists.txt`,
+  `queue.txt` y `audio.txt`) y se recuperan al abrir la app.
+
+## Ecualizador y fundido cruzado
+
+El botón de ecualizador de la barra inferior abre la ventana **Audio**:
+
+- **Ecualizador** de 5 bandas (60 Hz, 230 Hz, 910 Hz, 3,5 kHz y 14 kHz) con
+  filtros biquad y preajustes *Plano*, *Graves*, *Voz* y *Rock*. Viene
+  desactivado y, así, el sonido es exactamente el del archivo.
+- **Fundido cruzado** de 0 a 12 s entre pistas; en 0 está desactivado. Durante
+  el fundido se mezclan la pista que acaba y la siguiente en la cola, sin
+  cortes.
 
 ## Colores
 
@@ -111,7 +132,9 @@ cargo run -- --check
 ```
 
 Carga `music/`, decodifica cada pista, verifica el seek y reproduce la cola de
-principio a fin comprobando el salto automático de pista. Si `yt-dlp` está
+principio a fin comprobando el salto automático de pista, el fundido cruzado,
+la persistencia de la cola y del ecualizador, y que el filtro realza la banda
+que se le pide. Si `yt-dlp` está
 instalado, además busca en YouTube Music y descarga y decodifica la primera
 pista. Sale con código 1 si algo falla. La carpeta incluye dos WAV de prueba
 (`tone-a.wav` estéreo, `tone-b.wav` mono).
