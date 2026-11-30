@@ -3,10 +3,36 @@
 //! de reproducción inferior.
 
 use super::{
-    fmt_time, paint_icon, save_audio_settings, Action, App, CustomTheme, Icon, View, EQ_LABELS,
+    fmt_time, paint_icon, save_audio_settings, Action, App, CustomTheme, Density, Icon, ThemeKind,
+    View, ACCENTS, EQ_LABELS,
 };
 use egui::{Align, Align2, Color32, FontId, Rect, RichText, Sense, Vec2};
 use std::path::Path;
+
+/// Botón compacto de selección de la ventana de apariencia.
+fn appearance_chip(
+    ui: &mut egui::Ui,
+    text: &str,
+    selected: bool,
+    accent: Color32,
+    theme: &CustomTheme,
+) -> egui::Response {
+    let text_color = if selected { Color32::WHITE } else { theme.text };
+    ui.add(
+        egui::Button::new(RichText::new(text).size(11.0).color(text_color))
+            .fill(if selected { accent } else { theme.card_background })
+            .stroke(egui::Stroke::new(
+                1.0_f32,
+                if selected {
+                    accent
+                } else {
+                    theme.text_secondary.gamma_multiply(0.45)
+                },
+            ))
+            .corner_radius(egui::CornerRadius::same(9))
+            .min_size(Vec2::new(0.0, 26.0)),
+    )
+}
 
 /// Qué hacer al pulsar una fila de la lista.
 #[derive(Clone, Copy)]
@@ -293,6 +319,7 @@ impl App {
         self.ui_sidebar(ctx, &mut actions);
         self.ui_content(ctx, &mut actions);
         self.ui_audio_window(ctx);
+        self.ui_appearance_window(ctx, &mut actions);
         actions
     }
 
@@ -341,8 +368,8 @@ impl App {
                 let brand_rect =
                     Rect::from_min_size(row.min, Vec2::new(190.0, row.height()));
                 let theme_rect = Rect::from_min_size(
-                    egui::pos2(row.right() - 30.0, row.top() + 2.0),
-                    Vec2::splat(30.0),
+                    egui::pos2(row.right() - 74.0, row.top() + 2.0),
+                    Vec2::new(74.0, 30.0),
                 );
                 let search_width = (width * 0.40).clamp(190.0, 420.0);
                 let search_rect = Rect::from_center_size(
@@ -405,16 +432,29 @@ impl App {
                         .max_rect(theme_rect)
                         .layout(egui::Layout::right_to_left(Align::Center)),
                     |ui| {
-                        let dark = self.theme.background == CustomTheme::dark().background;
+                        let light = self.settings.kind.is_light();
                         if super::icon_button(ui, Icon::Sun, 20.0, self.theme.text_secondary, false)
-                            .on_hover_text(if dark { "Tema claro" } else { "Tema oscuro" })
+                            .on_hover_text(if light { "Tema oscuro" } else { "Tema claro" })
                             .clicked()
                         {
-                            actions.push(Action::UseTheme(if dark {
-                                CustomTheme::light()
+                            actions.push(Action::ToggleTheme);
+                        }
+                        ui.add_space(6.0);
+                        if super::icon_button(
+                            ui,
+                            Icon::Palette,
+                            20.0,
+                            if self.appearance_window {
+                                self.theme.accent
                             } else {
-                                CustomTheme::dark()
-                            }));
+                                self.theme.text_secondary
+                            },
+                            self.appearance_window,
+                        )
+                        .on_hover_text("Apariencia")
+                        .clicked()
+                        {
+                            self.appearance_window = !self.appearance_window;
                         }
                     },
                 );
@@ -973,14 +1013,17 @@ impl App {
         F: Fn() -> Action,
     {
         let width = ui.available_width();
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 178.0), Sense::hover());
-        gradient_block(
-            ui.painter(),
-            rect,
-            self.theme.card_background,
-            self.theme.accent.gamma_multiply(0.38),
-            16.0,
-        );
+        let cover_size = self.theme.cover_size;
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(width, cover_size + 48.0), Sense::hover());
+        // En temas claros, el acento se aclara hacia blanco: oscurecerlo deja
+        // un degradado grisáceo que rompe con el resto de la paleta.
+        let glow = if self.settings.kind.is_light() {
+            super::tint(self.theme.accent, 0.78)
+        } else {
+            self.theme.accent.gamma_multiply(0.38)
+        };
+        gradient_block(ui.painter(), rect, self.theme.card_background, glow, 16.0);
 
         let inner = rect.shrink2(Vec2::new(20.0, 18.0));
         ui.scope_builder(
@@ -988,7 +1031,7 @@ impl App {
                 .max_rect(inner)
                 .layout(egui::Layout::left_to_right(Align::Center)),
             |ui| {
-                let size = Vec2::splat(130.0);
+                let size = Vec2::splat(cover_size);
                 match cover {
                     Some(id) => {
                         ui.add(
@@ -1003,7 +1046,7 @@ impl App {
                     }
                 }
 
-                ui.add_space(22.0);
+                ui.add_space(self.theme.spacing + 8.0);
                 ui.vertical(|ui| {
                     ui.label(RichText::new(kicker).size(9.0).color(self.theme.accent));
                     ui.add_space(2.0);
@@ -1049,7 +1092,7 @@ impl App {
             },
         );
 
-        ui.add_space(16.0);
+        ui.add_space(self.theme.spacing + 4.0);
     }
 
     fn ui_library(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
@@ -1894,6 +1937,110 @@ impl App {
         self.eq_window = open;
     }
 
+    /// Ventana de apariencia: tema base, color de acento y densidad.
+    fn ui_appearance_window(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
+        if !self.appearance_window {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Apariencia")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(346.0)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new("TEMA")
+                        .size(9.0)
+                        .color(self.theme.text_secondary),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for kind in ThemeKind::ALL {
+                        if appearance_chip(
+                            ui,
+                            kind.label(),
+                            self.settings.kind == kind,
+                            self.theme.accent,
+                            &self.theme,
+                        )
+                        .clicked()
+                        {
+                            actions.push(Action::SetThemeKind(kind));
+                        }
+                    }
+                });
+
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new("COLOR DE ACENTO")
+                        .size(9.0)
+                        .color(self.theme.text_secondary),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for (index, palette) in ACCENTS.iter().enumerate() {
+                        let (rect, response) =
+                            ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+                        let painter = ui.painter();
+                        let accent = Color32::from_rgb(
+                            palette.accent.0,
+                            palette.accent.1,
+                            palette.accent.2,
+                        );
+                        let secondary = Color32::from_rgb(
+                            palette.secondary.0,
+                            palette.secondary.1,
+                            palette.secondary.2,
+                        );
+                        painter.circle_filled(rect.center(), 11.5, accent);
+                        painter.circle_filled(rect.center(), 5.0, secondary);
+                        if self.settings.accent == index {
+                            painter.circle_stroke(
+                                rect.center(),
+                                14.0,
+                                egui::Stroke::new(1.6_f32, self.theme.text),
+                            );
+                        }
+                        if response.on_hover_text(palette.name).clicked() {
+                            actions.push(Action::SetAccent(index));
+                        }
+                    }
+                });
+
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new("DENSIDAD")
+                        .size(9.0)
+                        .color(self.theme.text_secondary),
+                );
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    for density in Density::ALL {
+                        if appearance_chip(
+                            ui,
+                            density.label(),
+                            self.settings.density == density,
+                            self.theme.accent,
+                            &self.theme,
+                        )
+                        .clicked()
+                        {
+                            actions.push(Action::SetDensity(density));
+                        }
+                    }
+                });
+
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new("Los cambios se aplican al instante y se guardan solos.")
+                        .size(9.0)
+                        .color(self.theme.text_secondary),
+                );
+            });
+        self.appearance_window = open;
+    }
+
     fn row_action(&self, target: RowTarget) -> Action {
         match target {
             RowTarget::Library(index) => Action::PlayLibrary(index),
@@ -1958,7 +2105,7 @@ impl App {
 
         for (index, row) in rows.iter().enumerate() {
             let (rect, response) =
-                ui.allocate_exact_size(Vec2::new(width, 46.0), Sense::click());
+                ui.allocate_exact_size(Vec2::new(width, self.theme.row_height), Sense::click());
             let hover = ui
                 .ctx()
                 .animate_bool_with_time(response.id, response.hovered(), 0.10);

@@ -61,8 +61,10 @@ pub struct CustomTheme {
     pub surface: Color32,
     /// Color de respaldo de la portada.
     pub cover_fallback: Color32,
-    /// Lado de la portada, en píxeles.
+    /// Lado de la portada de la cabecera, en píxeles.
     pub cover_size: f32,
+    /// Alto de cada fila de las listas, en píxeles.
+    pub row_height: f32,
     /// Espaciado general.
     pub spacing: f32,
 }
@@ -85,7 +87,8 @@ impl CustomTheme {
             accent_secondary: Color32::from_rgb(232, 121, 185),
             surface: Color32::from_rgb(19, 22, 32),
             cover_fallback: Color32::from_rgb(60, 64, 86),
-            cover_size: 132.0,
+            cover_size: 130.0,
+            row_height: 46.0,
             spacing: 12.0,
         }
     }
@@ -101,10 +104,311 @@ impl CustomTheme {
             accent_secondary: Color32::from_rgb(212, 87, 143),
             surface: Color32::from_rgb(255, 255, 255),
             cover_fallback: Color32::from_rgb(217, 220, 232),
-            cover_size: 132.0,
+            cover_size: 130.0,
+            row_height: 46.0,
             spacing: 12.0,
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Apariencia: temas base, colores de acento, densidad y ajustes guardados
+// ---------------------------------------------------------------------------
+
+/// Tema base: define fondos, textos y el color de respaldo de las portadas.
+/// El color de acento se elige aparte, así que cualquier tema combina con
+/// cualquier paleta.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeKind {
+    Dark,
+    Light,
+    Oled,
+    Sepia,
+    Midnight,
+}
+
+impl ThemeKind {
+    pub const ALL: [ThemeKind; 5] = [
+        ThemeKind::Dark,
+        ThemeKind::Light,
+        ThemeKind::Oled,
+        ThemeKind::Sepia,
+        ThemeKind::Midnight,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemeKind::Dark => "Oscuro",
+            ThemeKind::Light => "Claro",
+            ThemeKind::Oled => "OLED",
+            ThemeKind::Sepia => "Sepia",
+            ThemeKind::Midnight => "Medianoche",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            ThemeKind::Dark => "dark",
+            ThemeKind::Light => "light",
+            ThemeKind::Oled => "oled",
+            ThemeKind::Sepia => "sepia",
+            ThemeKind::Midnight => "midnight",
+        }
+    }
+
+    fn from_key(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.key() == value)
+    }
+
+    /// Temas de fondo claro: los acentos se oscurecen para mantener contraste.
+    pub fn is_light(self) -> bool {
+        matches!(self, ThemeKind::Light | ThemeKind::Sepia)
+    }
+
+    /// Colores base del tema, sin acento ni densidad.
+    fn base(self) -> CustomTheme {
+        match self {
+            ThemeKind::Light => CustomTheme::light(),
+            ThemeKind::Oled => CustomTheme {
+                background: Color32::from_rgb(0, 0, 0),
+                surface: Color32::from_rgb(6, 7, 11),
+                card_background: Color32::from_rgb(16, 18, 24),
+                text: Color32::from_rgb(240, 242, 250),
+                text_secondary: Color32::from_rgb(128, 134, 156),
+                cover_fallback: Color32::from_rgb(34, 36, 48),
+                ..CustomTheme::dark()
+            },
+            ThemeKind::Sepia => CustomTheme {
+                background: Color32::from_rgb(246, 238, 226),
+                surface: Color32::from_rgb(252, 247, 238),
+                card_background: Color32::from_rgb(255, 255, 255),
+                text: Color32::from_rgb(58, 44, 32),
+                text_secondary: Color32::from_rgb(138, 118, 96),
+                cover_fallback: Color32::from_rgb(226, 213, 193),
+                ..CustomTheme::light()
+            },
+            ThemeKind::Midnight => CustomTheme {
+                background: Color32::from_rgb(7, 13, 28),
+                surface: Color32::from_rgb(10, 18, 36),
+                card_background: Color32::from_rgb(16, 26, 48),
+                text: Color32::from_rgb(232, 238, 252),
+                text_secondary: Color32::from_rgb(140, 158, 190),
+                cover_fallback: Color32::from_rgb(40, 54, 84),
+                ..CustomTheme::dark()
+            },
+            _ => CustomTheme::dark(),
+        }
+        // cover_size, row_height y spacing los fija theme_from() según la
+        // densidad elegida; aquí quedan los valores por defecto.
+    }
+}
+
+/// Paleta de acento: color principal y su pareja para degradados.
+/// Las parejas giran 25–40° en la rueda de color para que el degradado y el
+/// segundo botón se sientan de la misma familia.
+pub struct Accent {
+    pub name: &'static str,
+    pub accent: (u8, u8, u8),
+    pub secondary: (u8, u8, u8),
+}
+
+pub const ACCENTS: [Accent; 7] = [
+    Accent {
+        name: "Violeta",
+        accent: (139, 124, 246),
+        secondary: (232, 121, 185),
+    },
+    Accent {
+        name: "Cian",
+        accent: (34, 196, 214),
+        secondary: (91, 141, 246),
+    },
+    Accent {
+        name: "Menta",
+        accent: (46, 204, 138),
+        secondary: (140, 214, 74),
+    },
+    Accent {
+        name: "Ámbar",
+        accent: (245, 166, 35),
+        secondary: (242, 109, 61),
+    },
+    Accent {
+        name: "Coral",
+        accent: (255, 107, 129),
+        secondary: (255, 158, 100),
+    },
+    Accent {
+        name: "Azul",
+        accent: (76, 125, 255),
+        secondary: (110, 231, 249),
+    },
+    Accent {
+        name: "Magenta",
+        accent: (217, 70, 239),
+        secondary: (236, 72, 153),
+    },
+];
+
+/// Densidad de la interfaz: tamaño de portada, alto de fila y espaciado.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Density {
+    Compact,
+    Normal,
+    Wide,
+}
+
+impl Density {
+    pub const ALL: [Density; 3] = [Density::Compact, Density::Normal, Density::Wide];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Density::Compact => "Compacto",
+            Density::Normal => "Normal",
+            Density::Wide => "Amplio",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Density::Compact => "compact",
+            Density::Normal => "normal",
+            Density::Wide => "wide",
+        }
+    }
+
+    fn from_key(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|density| density.key() == value)
+    }
+
+    /// (portada, alto de fila, espaciado)
+    fn metrics(self) -> (f32, f32, f32) {
+        match self {
+            Density::Compact => (104.0, 38.0, 8.0),
+            Density::Normal => (130.0, 46.0, 12.0),
+            Density::Wide => (158.0, 54.0, 16.0),
+        }
+    }
+}
+
+/// Ajustes de apariencia guardados en `settings.txt`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    pub kind: ThemeKind,
+    pub accent: usize,
+    pub density: Density,
+    /// Posición y tamaño de la ventana guardados (x, y, ancho, alto).
+    pub window: Option<(f32, f32, f32, f32)>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            kind: ThemeKind::Dark,
+            accent: 0,
+            density: Density::Normal,
+            window: None,
+        }
+    }
+}
+
+/// Mezcla un color con blanco: aclara sin desaturar, ideal para los
+/// degradados de los temas claros.
+pub fn tint(color: Color32, amount: f32) -> Color32 {
+    let mix = |channel: u8| {
+        let value = channel as f32 + (255.0 - channel as f32) * amount.clamp(0.0, 1.0);
+        value.round().clamp(0.0, 255.0) as u8
+    };
+    Color32::from_rgb(mix(color.r()), mix(color.g()), mix(color.b()))
+}
+
+/// Tema final: base del tema + paleta de acento + densidad.
+pub fn theme_from(kind: ThemeKind, accent: usize, density: Density) -> CustomTheme {
+    let palette = &ACCENTS[accent.min(ACCENTS.len() - 1)];
+    let tone = |rgb: (u8, u8, u8), factor: f32| {
+        Color32::from_rgb(
+            (rgb.0 as f32 * factor).round() as u8,
+            (rgb.1 as f32 * factor).round() as u8,
+            (rgb.2 as f32 * factor).round() as u8,
+        )
+    };
+    let (factor, secondary_factor) = if kind.is_light() {
+        (0.70, 0.76)
+    } else {
+        (1.0, 1.0)
+    };
+
+    let mut theme = kind.base();
+    theme.accent = tone(palette.accent, factor);
+    theme.accent_secondary = tone(palette.secondary, secondary_factor);
+    let (cover, row, spacing) = density.metrics();
+    theme.cover_size = cover;
+    theme.row_height = row;
+    theme.spacing = spacing;
+    theme
+}
+
+fn settings_file() -> PathBuf {
+    data_dir().join("settings.txt")
+}
+
+/// `theme=`, `accent=`, `density=` y `window=x,y,ancho,alto`.
+fn load_settings_at(path: &Path) -> Settings {
+    let mut settings = Settings::default();
+    for line in read_lines(path) {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        match key.trim() {
+            "theme" => {
+                if let Some(kind) = ThemeKind::from_key(value) {
+                    settings.kind = kind;
+                }
+            }
+            "accent" => {
+                if let Ok(index) = value.parse::<usize>() {
+                    settings.accent = index.min(ACCENTS.len() - 1);
+                }
+            }
+            "density" => {
+                if let Some(density) = Density::from_key(value) {
+                    settings.density = density;
+                }
+            }
+            "window" => {
+                let parts: Vec<f32> = value
+                    .split(',')
+                    .filter_map(|part| part.trim().parse::<f32>().ok())
+                    .collect();
+                if parts.len() == 4 && parts[2] > 0.0 && parts[3] > 0.0 {
+                    settings.window = Some((parts[0], parts[1], parts[2], parts[3]));
+                }
+            }
+            _ => {}
+        }
+    }
+    settings
+}
+
+fn load_settings() -> Settings {
+    load_settings_at(&settings_file())
+}
+
+fn save_settings_at(path: &Path, settings: &Settings) {
+    let mut lines = vec![
+        format!("theme={}", settings.kind.key()),
+        format!("accent={}", settings.accent.min(ACCENTS.len() - 1)),
+        format!("density={}", settings.density.key()),
+    ];
+    if let Some((x, y, width, height)) = settings.window {
+        lines.push(format!("window={x:.0},{y:.0},{width:.0},{height:.0}"));
+    }
+    write_lines(path, &lines);
+}
+
+fn save_settings(settings: &Settings) {
+    save_settings_at(&settings_file(), settings);
 }
 
 // ---------------------------------------------------------------------------
@@ -250,6 +554,7 @@ enum Icon {
     Disc,
     Person,
     Equalizer,
+    Palette,
 }
 
 impl Icon {
@@ -494,6 +799,12 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: Colo
             for (x, level) in [(0.26_f32, 0.38_f32), (0.50, 0.68), (0.74, 0.30)] {
                 painter.line_segment([ip(rect, x, 0.14), ip(rect, x, 0.86)], stroke);
                 painter.circle_filled(ip(rect, x, level), rect.width() * 0.09, color);
+            }
+        }
+        Icon::Palette => {
+            painter.circle_stroke(rect.center(), rect.width() * 0.36, stroke);
+            for (x, y) in [(0.38_f32, 0.40_f32), (0.62, 0.40), (0.50, 0.64)] {
+                painter.circle_filled(ip(rect, x, y), rect.width() * 0.07, color);
             }
         }
     }
@@ -1530,7 +1841,10 @@ enum Action {
     Stop,
     Seek(f64),
     ClearQueue,
-    UseTheme(CustomTheme),
+    ToggleTheme,
+    SetThemeKind(ThemeKind),
+    SetAccent(usize),
+    SetDensity(Density),
     SearchYt,
     PlayYt(usize),
     ImportYt,
@@ -1635,6 +1949,12 @@ pub struct App {
     hotkey_actions: Arc<Mutex<Vec<Action>>>,
     /// Pide el foco del buscador en el siguiente fotograma (Ctrl+F).
     focus_search: bool,
+    /// Apariencia elegida (tema, acento, densidad y ventana).
+    settings: Settings,
+    /// Ventana de apariencia abierta.
+    appearance_window: bool,
+    /// Última vez que se guardó la geometría de la ventana.
+    window_save_at: Option<Instant>,
     /// Firma de la cola ya guardada, para no escribir el archivo en cada frame.
     queue_sig: u64,
 }
@@ -1699,6 +2019,9 @@ impl App {
             st.queue = (0..st.library.len()).collect();
         }
 
+        let settings = load_settings();
+        let theme = theme_from(settings.kind, settings.accent, settings.density);
+
         let (eq_settings, crossfade_secs) = load_audio_settings();
         let eq = Arc::new(Mutex::new(eq_settings));
         st.eq = eq.clone();
@@ -1717,7 +2040,7 @@ impl App {
         };
 
         let app = Self {
-            theme: CustomTheme::dark(),
+            theme,
             st,
             path_input: String::new(),
             audio_ok,
@@ -1755,6 +2078,9 @@ impl App {
             _hotkeys: hotkeys,
             hotkey_actions,
             focus_search: false,
+            settings,
+            appearance_window: false,
+            window_save_at: None,
             queue_sig: 0,
         };
 
@@ -1765,9 +2091,41 @@ impl App {
         app
     }
 
-    /// Cambia el tema en vivo.
-    pub fn set_theme(&mut self, theme: CustomTheme) {
-        self.theme = theme;
+    /// Recalcula el tema con los ajustes actuales y los guarda en disco.
+    fn refresh_theme(&mut self) {
+        self.theme = theme_from(self.settings.kind, self.settings.accent, self.settings.density);
+        save_settings(&self.settings);
+    }
+
+    /// Recuerda tamaño y posición de la ventana (con un pequeño retardo para
+    /// no escribir el archivo en cada fotograma).
+    fn track_window(&mut self, ctx: &egui::Context) {
+        let Some(rect) = ctx.input(|i| i.viewport().inner_rect) else {
+            return;
+        };
+        let next = (rect.left(), rect.top(), rect.width(), rect.height());
+        let changed = self
+            .settings
+            .window
+            .map(|old| {
+                (old.0 - next.0).abs() > 1.0
+                    || (old.1 - next.1).abs() > 1.0
+                    || (old.2 - next.2).abs() > 1.0
+                    || (old.3 - next.3).abs() > 1.0
+            })
+            .unwrap_or(true);
+        if !changed {
+            return;
+        }
+        let ready = self
+            .window_save_at
+            .map(|instant| instant.elapsed() > Duration::from_millis(700))
+            .unwrap_or(true);
+        if ready {
+            self.settings.window = Some(next);
+            save_settings(&self.settings);
+            self.window_save_at = Some(Instant::now());
+        }
     }
 
     // -- Reproducción ------------------------------------------------------
@@ -1821,7 +2179,26 @@ impl App {
                 self.st.queue.clear();
                 self.st.queue_position = 0;
             }
-            Action::UseTheme(theme) => self.theme = theme,
+            Action::ToggleTheme => {
+                self.settings.kind = if self.settings.kind.is_light() {
+                    ThemeKind::Dark
+                } else {
+                    ThemeKind::Light
+                };
+                self.refresh_theme();
+            }
+            Action::SetThemeKind(kind) => {
+                self.settings.kind = kind;
+                self.refresh_theme();
+            }
+            Action::SetAccent(index) => {
+                self.settings.accent = index.min(ACCENTS.len() - 1);
+                self.refresh_theme();
+            }
+            Action::SetDensity(density) => {
+                self.settings.density = density;
+                self.refresh_theme();
+            }
             Action::SearchYt => self.start_search(),
             Action::PlayYt(index) => self.play_yt(index),
             Action::ImportYt => self.start_import(),
@@ -2657,7 +3034,7 @@ impl App {
     // -- Interfaz ----------------------------------------------------------
 
     fn apply_style(&self, ctx: &egui::Context) {
-        let dark = self.theme.background == CustomTheme::dark().background;
+        let dark = !self.settings.kind.is_light();
         let accent = self.theme.accent;
 
         // Partimos de las visuales base (claras u oscuras) para que textos,
@@ -2724,6 +3101,7 @@ impl eframe::App for App {
         self.sync_presence();
 
         self.handle_shortcuts(ctx);
+        self.track_window(ctx);
         self.st.tick_fade();
         // Al final de una pista: fundido cruzado, repetir, aleatorio o parar.
         self.maybe_crossfade();
@@ -3318,6 +3696,28 @@ fn run_check() -> Result<(), String> {
     }
     println!("OK audio: ecualizador y fundido de 5 s guardados y recuperados");
 
+    // 5d. Apariencia: tema, acento, densidad y ventana guardados y recuperados.
+    let settings_test = std::env::temp_dir().join("music-player-check-settings.txt");
+    let appearance = Settings {
+        kind: ThemeKind::Sepia,
+        accent: 4,
+        density: Density::Wide,
+        window: Some((40.0, 60.0, 1024.0, 700.0)),
+    };
+    save_settings_at(&settings_test, &appearance);
+    let appearance_loaded = load_settings_at(&settings_test);
+    let _ = std::fs::remove_file(&settings_test);
+    if appearance_loaded != appearance {
+        return Err(String::from(
+            "los ajustes de apariencia no se guardan y recuperan correctamente",
+        ));
+    }
+    let sepia = theme_from(ThemeKind::Sepia, 4, Density::Wide);
+    if sepia.cover_size != 158.0 || sepia.row_height != 54.0 {
+        return Err(String::from("la densidad no cambia el tema"));
+    }
+    println!("OK apariencia: tema, acento, densidad y ventana guardados y recuperados");
+
     let rate = 44_100u32;
     let mut filters = [Biquad::identity(); 5];
     for (index, freq) in EQ_BANDS.iter().enumerate() {
@@ -3433,11 +3833,20 @@ fn main() -> eframe::Result<()> {
         }
     }
 
+    let settings = load_settings();
+    let (width, height) = settings
+        .window
+        .map(|(_, _, width, height)| (width.max(720.0), height.max(520.0)))
+        .unwrap_or((980.0, 660.0));
+
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([980.0, 660.0])
+        .with_inner_size([width, height])
         .with_min_inner_size([720.0, 520.0])
         .with_title("APOLO")
         .with_app_id("apolo");
+    if let Some((x, y, _, _)) = settings.window {
+        viewport = viewport.with_position([x, y]);
+    }
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(icon);
     }

@@ -60,13 +60,33 @@ El botón de ecualizador de la barra inferior abre la ventana **Audio**:
   el fundido se mezclan la pista que acaba y la siguiente en la cola, sin
   cortes.
 
-## Colores
+## Apariencia
 
-Toda la paleta está en `CustomTheme` (`src/main.rs`): `background`, `surface`,
-`card_background`, `text`, `text_secondary`, `accent`, `accent_secondary` y
-`cover_fallback`. Cambia esos valores y la interfaz entera (degradados, botones,
-filas, barra inferior) se adapta. Arriba a la derecha hay un botón para alternar
-tema oscuro y claro.
+Arriba a la derecha están los dos botones de aspecto: el sol alterna entre tema
+claro y oscuro, y la paleta abre la ventana **Apariencia**.
+
+- **Temas base**: *Oscuro*, *Claro*, *OLED* (negro puro), *Sepia* (papel
+  cálido) y *Medianoche* (azul profundo).
+- **Acento**: siete colores con su pareja armónica (violeta, cian, menta,
+  ámbar, coral, azul y magenta). Cada acento trae un secundario que se usa en
+  degradados y detalles, y en los temas claros se oscurece lo justo para que el
+  texto y los controles mantengan contraste.
+- **Densidad**: *Compacto*, *Normal* o *Amplio*. Cambia el tamaño de la portada
+de la cabecera, el alto de las filas y los espacios.
+
+Todo se aplica al instante y se guarda solo en
+`~/.local/share/music-player/settings.txt`:
+
+```
+theme=midnight
+accent=1
+density=wide
+window=120,80,1100,720
+```
+
+`window` recuerda posición y tamaño (en píxeles, `x,y,ancho,alto`); se
+escribe con un pequeño retardo al mover o redimensionar la ventana. Borra el
+archivo para volver al aspecto por defecto.
 
 ## Instalar con icono
 
@@ -133,19 +153,20 @@ cargo run -- --check
 
 Carga `music/`, decodifica cada pista, verifica el seek y reproduce la cola de
 principio a fin comprobando el salto automático de pista, el fundido cruzado,
-la persistencia de la cola y del ecualizador, y que el filtro realza la banda
-que se le pide. Si `yt-dlp` está
+la persistencia de la cola, del ecualizador y de la apariencia (tema, acento,
+densidad y ventana), y que el filtro realza la banda que se le pide. Si `yt-dlp` está
 instalado, además busca en YouTube Music y descarga y decodifica la primera
 pista. Sale con código 1 si algo falla. La carpeta incluye dos WAV de prueba
 (`tone-a.wav` estéreo, `tone-b.wav` mono).
 
 ## Personalización
 
-El aspecto se controla con el struct `CustomTheme` en `src/main.rs`
-(`background`, `card_background`, `text`, `text_secondary`, `accent`,
-`cover_fallback`, `cover_size`, `spacing`). Hay dos presets, `CustomTheme::dark()`
-y `CustomTheme::light()`, que también se pueden cambiar en vivo desde la
-cabecera. La distribución de los widgets está en `App::ui_custom`.
+La paleta final sale de `CustomTheme` (`background`, `surface`,
+`card_background`, `text`, `text_secondary`, `accent`, `accent_secondary`,
+`cover_fallback`, `cover_size`, `row_height`, `spacing`). Los temas base están en
+`ThemeKind` y sus colores en `ThemeKind::base()`, los acentos en `ACCENTS` y las
+densidades en `Density::metrics()`; `theme_from(kind, accent, density)` los
+combina. La distribución de los widgets está en `App::ui_custom`.
 
 ## Notas
 
