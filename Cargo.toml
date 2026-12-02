@@ -1,6 +1,6 @@
 [package]
 name = "music-player"
-version = "0.1.0"
+version = "1.5.0"
 edition = "2021"
 
 [dependencies]
@@ -10,8 +10,19 @@ rodio = "0.19"
 symphonia = { version = "0.5", features = ["default", "mp3", "ogg", "flac", "wav", "aac", "isomp4"] }
 lofty = "0.24"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
-discord-rich-presence = "0.2"
 global-hotkey = "0.10.0"
+
+# MPRIS (D-Bus) es solo para Linux/Unix; en Windows no se compila.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_System_Console",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(unix)'.dependencies]
+mpris-server = "0.11.0"
+zruntime = { version = "0.2.4", features = ["helper"] }
+async-channel = "2.5.0"
 
 [profile.release]
 opt-level = 3

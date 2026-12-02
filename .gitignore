@@ -1,1 +1,7 @@
 /target
+/dist/windows-deps/
+/dist/backups/
+# Binarios: van como assets de las releases de GitHub, no al historial
+/dist/*.exe
+/dist/*.zip
+/dist/*.AppImage

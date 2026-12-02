@@ -11,9 +11,16 @@
 //!   `CustomTheme::light` o crea el tuyo propio).
 //! - Distribución de los widgets: `App::ui_custom`.
 
+#[cfg(unix)]
+mod mpris;
+// En Windows no hay D-Bus/MPRIS: se usa un stub con la misma interfaz.
+#[cfg(not(unix))]
+#[path = "mpris_stub.rs"]
+mod mpris;
+mod discord;
 mod ui;
+mod yt;
 
-use discord_rich_presence::{activity, DiscordIpc, DiscordIpcClient};
 use eframe::egui;
 use egui::{Align2, Color32, FontId, Sense, Vec2};
 use global_hotkey::hotkey::{Code, HotKey};
@@ -21,15 +28,15 @@ use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use lofty::prelude::*;
 use rodio::{OutputStream, OutputStreamHandle, Sink};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::formats::{FormatOptions, FormatReader, Track};
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, Track};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
+use symphonia::core::units::Time;
 use symphonia::default::{get_codecs, get_probe};
 
 /// Extensiones que intentamos cargar.
@@ -291,14 +298,115 @@ impl Density {
     }
 }
 
+/// Versión de la app, tomada de `Cargo.toml`.
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Nombre de esta entrega.
+const APP_CODENAME: &str = "Prometeo";
+
+/// Tarjeta del tablero de Inicio. El orden, la visibilidad y el ancho se
+/// guardan en `settings.txt`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HomeWidget {
+    Continue,
+    Recent,
+    Top,
+    Playlists,
+    Albums,
+    Artists,
+    Stats,
+    Queue,
+    Search,
+}
+
+impl HomeWidget {
+    /// Todas las tarjetas, en el orden por defecto.
+    pub const ALL: [HomeWidget; 9] = [
+        HomeWidget::Continue,
+        HomeWidget::Recent,
+        HomeWidget::Top,
+        HomeWidget::Playlists,
+        HomeWidget::Albums,
+        HomeWidget::Artists,
+        HomeWidget::Stats,
+        HomeWidget::Queue,
+        HomeWidget::Search,
+    ];
+
+    fn key(self) -> &'static str {
+        match self {
+            HomeWidget::Continue => "continue",
+            HomeWidget::Recent => "recent",
+            HomeWidget::Top => "top",
+            HomeWidget::Playlists => "playlists",
+            HomeWidget::Albums => "albums",
+            HomeWidget::Artists => "artists",
+            HomeWidget::Stats => "stats",
+            HomeWidget::Queue => "queue",
+            HomeWidget::Search => "search",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|widget| widget.key() == key)
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            HomeWidget::Continue => "Continuar escuchando",
+            HomeWidget::Recent => "Recién agregadas",
+            HomeWidget::Top => "Más escuchadas",
+            HomeWidget::Playlists => "Tus playlists",
+            HomeWidget::Albums => "Álbumes",
+            HomeWidget::Artists => "Artistas",
+            HomeWidget::Stats => "Estadísticas",
+            HomeWidget::Queue => "Cola actual",
+            HomeWidget::Search => "Búsqueda rápida",
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            HomeWidget::Continue => Icon::History,
+            HomeWidget::Recent => Icon::Plus,
+            HomeWidget::Top => Icon::Trend,
+            HomeWidget::Playlists => Icon::Playlist,
+            HomeWidget::Albums => Icon::Disc,
+            HomeWidget::Artists => Icon::Person,
+            HomeWidget::Stats => Icon::Chart,
+            HomeWidget::Queue => Icon::Queue,
+            HomeWidget::Search => Icon::Search,
+        }
+    }
+
+    /// Sección a la que lleva «Ver todo», si tiene una.
+    fn view(self) -> Option<View> {
+        match self {
+            HomeWidget::Recent | HomeWidget::Top => Some(View::Library),
+            HomeWidget::Albums => Some(View::Albums),
+            HomeWidget::Artists => Some(View::Artists),
+            HomeWidget::Queue => Some(View::Queue),
+            HomeWidget::Continue => Some(View::History),
+            HomeWidget::Playlists | HomeWidget::Stats | HomeWidget::Search => None,
+        }
+    }
+}
+
 /// Ajustes de apariencia guardados en `settings.txt`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub kind: ThemeKind,
     pub accent: usize,
     pub density: Density,
     /// Posición y tamaño de la ventana guardados (x, y, ancho, alto).
     pub window: Option<(f32, f32, f32, f32)>,
+    /// Foto usada como fondo del panel central (`None` = color del tema).
+    pub background: Option<String>,
+    /// Opacidad de la foto de fondo (0.05 – 1.0).
+    pub background_opacity: f32,
+    /// Usar los colores de la foto como tema (fondo y acentos).
+    pub image_theme: bool,
+    /// Tarjetas de Inicio: (widget, visible, ancho completo).
+    pub home_widgets: Vec<(HomeWidget, bool, bool)>,
 }
 
 impl Default for Settings {
@@ -308,6 +416,13 @@ impl Default for Settings {
             accent: 0,
             density: Density::Normal,
             window: None,
+            background: None,
+            background_opacity: 0.35,
+            image_theme: false,
+            home_widgets: HomeWidget::ALL
+                .iter()
+                .map(|widget| (*widget, true, false))
+                .collect(),
         }
     }
 }
@@ -348,6 +463,191 @@ pub fn theme_from(kind: ThemeKind, accent: usize, density: Density) -> CustomThe
     theme
 }
 
+// ---------------------------------------------------------------------------
+// Tema a partir de la foto de fondo
+// ---------------------------------------------------------------------------
+
+/// Colores que aporta la foto: su matiz general, para tintar los fondos, y el
+/// de sus dos colores más vivos, para el acento y el degradado.
+#[derive(Clone, Copy, Debug)]
+pub struct ImagePalette {
+    pub hue: f32,
+    pub saturation: f32,
+    pub accent: Option<(f32, f32)>,
+    pub secondary: Option<(f32, f32)>,
+}
+
+/// Convierte un color a (matiz en grados, saturación, valor).
+fn rgb_to_hsv(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
+    let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let delta = max - min;
+    let hue = if delta <= f32::EPSILON {
+        0.0
+    } else if max == r {
+        60.0 * ((g - b) / delta).rem_euclid(6.0)
+    } else if max == g {
+        60.0 * ((b - r) / delta + 2.0)
+    } else {
+        60.0 * ((r - g) / delta + 4.0)
+    };
+    let hue = hue.rem_euclid(360.0);
+    let saturation = if max <= f32::EPSILON {
+        0.0
+    } else {
+        delta / max
+    };
+    (hue, saturation, max)
+}
+
+/// Color a partir de matiz, saturación y valor (todos 0–1 salvo el matiz).
+pub fn hsv_color(hue: f32, saturation: f32, value: f32) -> Color32 {
+    let hue = hue.rem_euclid(360.0);
+    let value = value.clamp(0.0, 1.0);
+    let saturation = saturation.clamp(0.0, 1.0);
+    let c = value * saturation;
+    let x = c * (1.0 - ((hue / 60.0) % 2.0 - 1.0).abs());
+    let m = value - c;
+    let (r, g, b) = match hue {
+        h if h < 60.0 => (c, x, 0.0),
+        h if h < 120.0 => (x, c, 0.0),
+        h if h < 180.0 => (0.0, c, x),
+        h if h < 240.0 => (0.0, x, c),
+        h if h < 300.0 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    Color32::from_rgb(
+        ((r + m) * 255.0).round() as u8,
+        ((g + m) * 255.0).round() as u8,
+        ((b + m) * 255.0).round() as u8,
+    )
+}
+
+/// Analiza la foto (reducida a 96×96) y devuelve sus colores principales.
+/// `None` si el archivo no se puede abrir.
+pub fn image_palette(path: &str) -> Option<ImagePalette> {
+    let image = image::open(Path::new(path)).ok()?;
+    let small = image.thumbnail_exact(96, 96).to_rgb8();
+    // Cada franja de 30° guarda el peso (saturación × brillo) y la suma de
+    // los colores que caen en ella.
+    let mut buckets = [(0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32); 12];
+    let mut total = [0.0_f32; 4];
+    for pixel in small.pixels() {
+        let (r, g, b) = (pixel[0], pixel[1], pixel[2]);
+        let (hue, saturation, value) = rgb_to_hsv(r, g, b);
+        total[0] += r as f32;
+        total[1] += g as f32;
+        total[2] += b as f32;
+        total[3] += 1.0;
+        // Los negros, los blancos y los grises no aportan color de acento.
+        if value < 0.15 || value > 0.97 || saturation < 0.15 {
+            continue;
+        }
+        let weight = saturation * value;
+        let bucket = &mut buckets[((hue / 30.0) as usize).min(11)];
+        bucket.0 += weight;
+        bucket.1 += r as f32 * weight;
+        bucket.2 += g as f32 * weight;
+        bucket.3 += b as f32 * weight;
+    }
+
+    let count = total[3].max(1.0);
+    let mean = (
+        (total[0] / count).round() as u8,
+        (total[1] / count).round() as u8,
+        (total[2] / count).round() as u8,
+    );
+    let (hue, saturation, _) = rgb_to_hsv(mean.0, mean.1, mean.2);
+
+    let mut order: Vec<usize> = (0..12).filter(|&index| buckets[index].0 > 0.0).collect();
+    order.sort_by(|a, b| {
+        buckets[*b]
+            .0
+            .partial_cmp(&buckets[*a].0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let color_of = |index: usize| -> Option<(f32, f32)> {
+        let (weight, r, g, b) = buckets[index];
+        if weight <= 0.0 {
+            return None;
+        }
+        let (hue, saturation, _) = rgb_to_hsv(
+            (r / weight).round() as u8,
+            (g / weight).round() as u8,
+            (b / weight).round() as u8,
+        );
+        Some((hue, saturation))
+    };
+
+    let accent = order.first().and_then(|&index| color_of(index));
+    let secondary = accent.and_then(|(accent_hue, _)| {
+        order.iter().copied().find_map(|index| {
+            let (hue, saturation) = color_of(index)?;
+            let distance = (hue - accent_hue).abs();
+            let distance = distance.min(360.0 - distance);
+            (distance >= 60.0).then_some((hue, saturation))
+        })
+    });
+
+    Some(ImagePalette {
+        hue,
+        saturation,
+        accent,
+        secondary,
+    })
+}
+
+/// Aplica los colores de la foto al tema: fondos con su matiz y acentos con
+/// sus colores más vivos. El texto no cambia, para no perder contraste.
+pub fn apply_image_palette(
+    mut theme: CustomTheme,
+    palette: Option<ImagePalette>,
+    kind: ThemeKind,
+) -> CustomTheme {
+    let Some(palette) = palette else {
+        return theme;
+    };
+    let light = kind.is_light();
+
+    if let Some((hue, saturation)) = palette.accent {
+        theme.accent = if light {
+            hsv_color(hue, saturation.max(0.55), 0.60)
+        } else {
+            hsv_color(hue, saturation.max(0.60), 0.86)
+        };
+    }
+    theme.accent_secondary = match palette.secondary.or(palette.accent) {
+        Some((hue, saturation)) => {
+            let hue = if palette.secondary.is_some() {
+                hue
+            } else {
+                hue + 35.0
+            };
+            if light {
+                hsv_color(hue, saturation.max(0.45), 0.55)
+            } else {
+                hsv_color(hue, saturation.max(0.45), 0.78)
+            }
+        }
+        None => theme.accent_secondary,
+    };
+
+    let (hue, saturation) = (palette.hue, palette.saturation);
+    if light {
+        theme.background = hsv_color(hue, saturation * 0.20, 0.97);
+        theme.surface = hsv_color(hue, saturation * 0.16, 0.99);
+        theme.card_background = hsv_color(hue, saturation * 0.10, 1.0);
+        theme.cover_fallback = hsv_color(hue, saturation * 0.18, 0.88);
+    } else {
+        theme.background = hsv_color(hue, saturation * 0.55, 0.07);
+        theme.surface = hsv_color(hue, saturation * 0.50, 0.10);
+        theme.card_background = hsv_color(hue, saturation * 0.45, 0.14);
+        theme.cover_fallback = hsv_color(hue, saturation * 0.35, 0.26);
+    }
+    theme
+}
+
 fn settings_file() -> PathBuf {
     data_dir().join("settings.txt")
 }
@@ -385,6 +685,50 @@ fn load_settings_at(path: &Path) -> Settings {
                     settings.window = Some((parts[0], parts[1], parts[2], parts[3]));
                 }
             }
+            "background" => {
+                if value.is_empty() {
+                    settings.background = None;
+                } else {
+                    settings.background = Some(value.to_string());
+                }
+            }
+            "background_opacity" => {
+                if let Ok(percent) = value.parse::<f32>() {
+                    settings.background_opacity = (percent / 100.0).clamp(0.05, 1.0);
+                }
+            }
+            "theme_image" => {
+                settings.image_theme = value == "1" || value.eq_ignore_ascii_case("true");
+            }
+            "home" => {
+                // `clave:visible:ancho`, separados por comas. Los widgets que
+                // falten se añaden al final, para no perder tarjetas nuevas.
+                let mut list: Vec<(HomeWidget, bool, bool)> = Vec::new();
+                for part in value.split(',') {
+                    let mut fields = part.split(':');
+                    let Some(widget) = fields.next().and_then(HomeWidget::from_key) else {
+                        continue;
+                    };
+                    if list.iter().any(|(known, _, _)| *known == widget) {
+                        continue;
+                    }
+                    let visible = fields
+                        .next()
+                        .map(|flag| flag.trim() != "0")
+                        .unwrap_or(true);
+                    let wide = fields
+                        .next()
+                        .map(|flag| flag.trim() == "1")
+                        .unwrap_or(false);
+                    list.push((widget, visible, wide));
+                }
+                for widget in HomeWidget::ALL {
+                    if !list.iter().any(|(known, _, _)| *known == widget) {
+                        list.push((widget, true, false));
+                    }
+                }
+                settings.home_widgets = list;
+            }
             _ => {}
         }
     }
@@ -404,11 +748,169 @@ fn save_settings_at(path: &Path, settings: &Settings) {
     if let Some((x, y, width, height)) = settings.window {
         lines.push(format!("window={x:.0},{y:.0},{width:.0},{height:.0}"));
     }
+    let home: Vec<String> = settings
+        .home_widgets
+        .iter()
+        .map(|(widget, visible, wide)| {
+            format!(
+                "{}:{}:{}",
+                widget.key(),
+                if *visible { 1 } else { 0 },
+                if *wide { 1 } else { 0 }
+            )
+        })
+        .collect();
+    lines.push(format!("home={}", home.join(",")));
+    if let Some(background) = &settings.background {
+        lines.push(format!("background={background}"));
+        lines.push(format!(
+            "background_opacity={:.0}",
+            settings.background_opacity.clamp(0.05, 1.0) * 100.0
+        ));
+        if settings.image_theme {
+            lines.push(String::from("theme_image=1"));
+        }
+    }
     write_lines(path, &lines);
 }
 
 fn save_settings(settings: &Settings) {
     save_settings_at(&settings_file(), settings);
+}
+
+// ---------------------------------------------------------------------------
+// Temas guardados por el usuario
+// ---------------------------------------------------------------------------
+
+/// Un tema que el usuario ha guardado (apariencia completa + foto opcional).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedTheme {
+    pub name: String,
+    pub kind: ThemeKind,
+    pub accent: usize,
+    pub density: Density,
+    pub background: Option<String>,
+    pub background_opacity: f32,
+    pub image_theme: bool,
+}
+
+fn themes_file() -> PathBuf {
+    data_dir().join("themes.txt")
+}
+
+fn load_themes_at(path: &Path) -> Vec<SavedTheme> {
+    let content = std::fs::read_to_string(path).unwrap_or_default();
+    let mut themes = Vec::new();
+    // Los bloques se separan por líneas en blanco.
+    for block in content.split("\n\n") {
+        let mut name = None;
+        let mut kind = ThemeKind::Dark;
+        let mut accent = 0usize;
+        let mut density = Density::Normal;
+        let mut background = None;
+        let mut background_opacity = 0.35f32;
+        let mut image_theme = false;
+        let mut has_any = false;
+        for line in block.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim();
+            match key.trim() {
+                "name" => {
+                    name = Some(value.to_string());
+                    has_any = true;
+                }
+                "kind" => {
+                    if let Some(parsed) = ThemeKind::from_key(value) {
+                        kind = parsed;
+                    }
+                }
+                "accent" => {
+                    if let Ok(index) = value.parse::<usize>() {
+                        accent = index.min(ACCENTS.len() - 1);
+                    }
+                }
+                "density" => {
+                    if let Some(parsed) = Density::from_key(value) {
+                        density = parsed;
+                    }
+                }
+                "background" => {
+                    if value.is_empty() {
+                        background = None;
+                    } else {
+                        background = Some(value.to_string());
+                    }
+                }
+                "background_opacity" => {
+                    if let Ok(percent) = value.parse::<f32>() {
+                        background_opacity = (percent / 100.0).clamp(0.05, 1.0);
+                    }
+                }
+                "theme_image" => {
+                    image_theme = value == "1" || value.eq_ignore_ascii_case("true");
+                }
+                _ => {}
+            }
+        }
+        if !has_any {
+            continue;
+        }
+        let Some(name) = name else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        themes.push(SavedTheme {
+            name,
+            kind,
+            accent,
+            density,
+            background,
+            background_opacity,
+            image_theme,
+        });
+    }
+    themes
+}
+
+fn load_themes() -> Vec<SavedTheme> {
+    load_themes_at(&themes_file())
+}
+
+fn save_themes_at(path: &Path, themes: &[SavedTheme]) {
+    let mut blocks = Vec::new();
+    for theme in themes {
+        let mut lines = vec![
+            format!("name={}", theme.name),
+            format!("kind={}", theme.kind.key()),
+            format!("accent={}", theme.accent.min(ACCENTS.len() - 1)),
+            format!("density={}", theme.density.key()),
+        ];
+        if let Some(background) = &theme.background {
+            lines.push(format!("background={background}"));
+        } else {
+            lines.push(String::from("background="));
+        }
+        lines.push(format!(
+            "background_opacity={:.0}",
+            theme.background_opacity.clamp(0.05, 1.0) * 100.0
+        ));
+        if theme.image_theme {
+            lines.push(String::from("theme_image=1"));
+        } else {
+            lines.push(String::from("theme_image=0"));
+        }
+        blocks.push(lines.join("\n"));
+    }
+    let content = blocks.join("\n\n");
+    let _ = std::fs::write(path, content);
+}
+
+fn save_themes(themes: &[SavedTheme]) {
+    save_themes_at(&themes_file(), themes);
 }
 
 // ---------------------------------------------------------------------------
@@ -430,6 +932,116 @@ pub struct LibraryEntry {
 
 /// Título y artista guardados junto a la pista (`<pista>.meta`), útiles para
 /// descargas de YouTube que no traen etiquetas dentro del archivo.
+// ---------------------------------------------------------------------------
+// Veces que se ha escuchado cada pista (para la pestaña de Inicio)
+// ---------------------------------------------------------------------------
+
+fn stats_file() -> PathBuf {
+    data_dir().join("stats.txt")
+}
+
+/// Escuchas guardadas: veces y segundos por pista.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlayStats {
+    pub counts: std::collections::HashMap<String, u64>,
+    pub seconds: std::collections::HashMap<String, u64>,
+}
+
+/// Formato actual `veces|segundos|ruta`; el antiguo `veces|ruta` se sigue
+/// leyendo con los segundos a cero.
+fn load_plays_at(path: &Path) -> PlayStats {
+    let mut stats = PlayStats::default();
+    for line in read_lines(path) {
+        let mut fields = line.splitn(3, '|');
+        let Some(first) = fields.next() else {
+            continue;
+        };
+        let Ok(count) = first.trim().parse::<u64>() else {
+            continue;
+        };
+        if count == 0 {
+            continue;
+        }
+        let second = fields.next().unwrap_or_default().trim();
+        let (seconds, track) = match fields.next() {
+            Some(track) => (second.parse::<u64>().unwrap_or(0), track.trim()),
+            None => (0, second),
+        };
+        if track.is_empty() {
+            continue;
+        }
+        stats.counts.insert(track.to_string(), count);
+        if seconds > 0 {
+            stats.seconds.insert(track.to_string(), seconds);
+        }
+    }
+    stats
+}
+
+fn save_plays_at(path: &Path, stats: &PlayStats) {
+    let mut entries: Vec<(&String, &u64)> = stats
+        .counts
+        .iter()
+        .filter(|(_, count)| **count > 0)
+        .collect();
+    entries.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    let lines: Vec<String> = entries
+        .into_iter()
+        .map(|(track, count)| {
+            let seconds = stats.seconds.get(track).copied().unwrap_or(0);
+            format!("{count}|{seconds}|{track}")
+        })
+        .collect();
+    write_lines(path, &lines);
+}
+
+fn load_plays() -> PlayStats {
+    load_plays_at(&stats_file())
+}
+
+fn save_plays(stats: &PlayStats) {
+    save_plays_at(&stats_file(), stats);
+}
+
+fn history_file() -> PathBuf {
+    data_dir().join("history.txt")
+}
+
+/// Últimas reproducciones como `segundos_unix|ruta`, de la más vieja a la nueva.
+fn load_history_at(path: &Path) -> Vec<(i64, PathBuf)> {
+    let mut entries = Vec::new();
+    for line in read_lines(path) {
+        let Some((stamp, track)) = line.split_once('|') else {
+            continue;
+        };
+        let Ok(stamp) = stamp.trim().parse::<i64>() else {
+            continue;
+        };
+        let track = track.trim();
+        if track.is_empty() {
+            continue;
+        }
+        entries.push((stamp, PathBuf::from(track)));
+    }
+    entries
+}
+
+fn save_history_at(path: &Path, entries: &[(i64, PathBuf)]) {
+    let lines: Vec<String> = entries
+        .iter()
+        .map(|(stamp, track)| format!("{stamp}|{}", track.to_string_lossy()))
+        .collect();
+    write_lines(path, &lines);
+}
+
+fn load_history() -> Vec<(i64, PathBuf)> {
+    load_history_at(&history_file())
+}
+
+fn save_history(entries: &[(i64, PathBuf)]) {
+    save_history_at(&history_file(), entries);
+}
+
 fn read_sidecar_meta(path: &Path) -> Option<(String, String)> {
     let text = std::fs::read_to_string(path.with_extension("meta")).ok()?;
     let mut lines = text.lines();
@@ -555,6 +1167,12 @@ enum Icon {
     Person,
     Equalizer,
     Palette,
+    Home,
+    History,
+    Trend,
+    Chart,
+    Playlist,
+    Clock,
 }
 
 impl Icon {
@@ -630,54 +1248,72 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: Colo
         }
         Icon::Stop => bar(0.27, 0.73, 0.27, 0.73, 0.10),
         Icon::Shuffle => {
-            painter.line_segment([ip(rect, 0.10, 0.28), ip(rect, 0.66, 0.60)], stroke);
-            painter.line_segment([ip(rect, 0.10, 0.72), ip(rect, 0.66, 0.40)], stroke);
+            // Cruce limpio y cabezas grandes: a 17 px la flecha tiene que
+            // leerse como flecha y no como una «x».
+            painter.line_segment([ip(rect, 0.10, 0.32), ip(rect, 0.72, 0.68)], stroke);
+            painter.line_segment([ip(rect, 0.10, 0.68), ip(rect, 0.72, 0.32)], stroke);
             arrow_head(
                 painter,
-                ip(rect, 0.90, 0.74),
-                Vec2::new(1.0, 0.55),
+                ip(rect, 0.90, 0.80),
+                Vec2::new(1.0, 0.60),
                 rect.width() * 0.30,
                 stroke,
             );
             arrow_head(
                 painter,
-                ip(rect, 0.90, 0.26),
-                Vec2::new(1.0, -0.55),
+                ip(rect, 0.90, 0.20),
+                Vec2::new(1.0, -0.60),
                 rect.width() * 0.30,
                 stroke,
             );
         }
         Icon::RepeatAll | Icon::RepeatOne | Icon::RepeatOff => {
-            painter.line_segment([ip(rect, 0.26, 0.30), ip(rect, 0.78, 0.30)], stroke);
-            painter.line_segment([ip(rect, 0.78, 0.30), ip(rect, 0.78, 0.42)], stroke);
+            // Dos flechas horizontales: el bucle se lee mejor a 20 px que con
+            // conectores verticales, que parecían los eslabones de una cadena.
+            painter.line_segment([ip(rect, 0.22, 0.36), ip(rect, 0.70, 0.36)], stroke);
             arrow_head(
                 painter,
-                ip(rect, 0.78, 0.50),
-                Vec2::new(0.0, 1.0),
-                rect.width() * 0.15,
+                ip(rect, 0.84, 0.36),
+                Vec2::new(1.0, 0.0),
+                rect.width() * 0.20,
                 stroke,
             );
-            painter.line_segment([ip(rect, 0.74, 0.70), ip(rect, 0.22, 0.70)], stroke);
-            painter.line_segment([ip(rect, 0.22, 0.70), ip(rect, 0.22, 0.58)], stroke);
+            painter.line_segment([ip(rect, 0.78, 0.64), ip(rect, 0.30, 0.64)], stroke);
             arrow_head(
                 painter,
-                ip(rect, 0.22, 0.50),
-                Vec2::new(0.0, -1.0),
-                rect.width() * 0.15,
+                ip(rect, 0.16, 0.64),
+                Vec2::new(-1.0, 0.0),
+                rect.width() * 0.20,
                 stroke,
             );
             if icon == Icon::RepeatOne {
+                painter.circle_stroke(
+                    ip(rect, 0.50, 0.50),
+                    rect.width() * 0.15,
+                    egui::Stroke::new(stroke.width * 0.72, color),
+                );
                 painter.text(
                     ip(rect, 0.50, 0.50),
                     Align2::CENTER_CENTER,
                     "1",
-                    FontId::proportional(rect.width() * 0.36),
+                    FontId::proportional(rect.width() * 0.22),
                     color,
                 );
             }
-            if icon == Icon::RepeatOff {
-                painter.line_segment([ip(rect, 0.13, 0.87), ip(rect, 0.87, 0.13)], stroke);
-            }
+        }
+        Icon::Home => {
+            painter.line_segment([ip(rect, 0.14, 0.46), ip(rect, 0.50, 0.16)], stroke);
+            painter.line_segment([ip(rect, 0.50, 0.16), ip(rect, 0.86, 0.46)], stroke);
+            painter.line_segment([ip(rect, 0.24, 0.42), ip(rect, 0.24, 0.84)], stroke);
+            painter.line_segment([ip(rect, 0.24, 0.84), ip(rect, 0.76, 0.84)], stroke);
+            painter.line_segment([ip(rect, 0.76, 0.84), ip(rect, 0.76, 0.42)], stroke);
+            // Puerta: a 16 px deja claro que es una casa y no una flecha.
+            painter.rect_stroke(
+                egui::Rect::from_min_max(ip(rect, 0.42, 0.58), ip(rect, 0.58, 0.84)),
+                egui::CornerRadius::same(1),
+                stroke,
+                egui::StrokeKind::Inside,
+            );
         }
         Icon::Plus => {
             painter.line_segment([ip(rect, 0.50, 0.24), ip(rect, 0.50, 0.76)], stroke);
@@ -691,10 +1327,11 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: Colo
             painter.line_segment([ip(rect, 0.37, 0.82), ip(rect, 0.63, 0.82)], stroke);
         }
         Icon::Library => {
-            bar(0.16, 0.45, 0.16, 0.45, 0.04);
-            bar(0.55, 0.84, 0.16, 0.45, 0.04);
-            bar(0.16, 0.45, 0.55, 0.84, 0.04);
-            bar(0.55, 0.84, 0.55, 0.84, 0.04);
+            // Tres lomos sobre un estante: se distingue de la cola a 16 px.
+            bar(0.16, 0.29, 0.26, 0.78, 0.03);
+            bar(0.36, 0.49, 0.15, 0.78, 0.03);
+            bar(0.56, 0.69, 0.30, 0.78, 0.03);
+            painter.line_segment([ip(rect, 0.12, 0.86), ip(rect, 0.84, 0.86)], stroke);
         }
         Icon::Queue => {
             for y in [0.26_f32, 0.50, 0.74] {
@@ -725,18 +1362,20 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: Colo
             ip(rect, 0.12, 0.74),
         ]),
         Icon::Volume => {
+            // Altavoz más grueso y ondas algo más separadas: a 16 px ya no se
+            // queda en un punto.
             fill(vec![
-                ip(rect, 0.14, 0.40),
-                ip(rect, 0.30, 0.40),
-                ip(rect, 0.46, 0.22),
-                ip(rect, 0.46, 0.78),
-                ip(rect, 0.30, 0.60),
-                ip(rect, 0.14, 0.60),
+                ip(rect, 0.12, 0.38),
+                ip(rect, 0.30, 0.38),
+                ip(rect, 0.48, 0.18),
+                ip(rect, 0.48, 0.82),
+                ip(rect, 0.30, 0.62),
+                ip(rect, 0.12, 0.62),
             ]);
-            painter.line_segment([ip(rect, 0.54, 0.36), ip(rect, 0.64, 0.50)], stroke);
-            painter.line_segment([ip(rect, 0.64, 0.50), ip(rect, 0.54, 0.64)], stroke);
-            painter.line_segment([ip(rect, 0.66, 0.28), ip(rect, 0.78, 0.50)], stroke);
-            painter.line_segment([ip(rect, 0.78, 0.50), ip(rect, 0.66, 0.72)], stroke);
+            painter.line_segment([ip(rect, 0.58, 0.34), ip(rect, 0.68, 0.50)], stroke);
+            painter.line_segment([ip(rect, 0.68, 0.50), ip(rect, 0.58, 0.66)], stroke);
+            painter.line_segment([ip(rect, 0.70, 0.26), ip(rect, 0.82, 0.50)], stroke);
+            painter.line_segment([ip(rect, 0.82, 0.50), ip(rect, 0.70, 0.74)], stroke);
         }
         Icon::Sun => {
             painter.circle_stroke(rect.center(), rect.width() * 0.20, stroke);
@@ -784,28 +1423,70 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: Colo
             painter.circle_filled(rect.center(), rect.width() * 0.04, color);
         }
         Icon::Person => {
-            painter.circle_stroke(ip(rect, 0.50, 0.33), rect.width() * 0.16, stroke);
+            painter.circle_stroke(ip(rect, 0.50, 0.31), rect.width() * 0.16, stroke);
+            // Semicírculo de hombros centrado: antes solo se veía el lado
+            // izquierdo del arco y parecía un gancho.
             let mut arc = Vec::new();
-            for step in 0..=14 {
-                let angle = (190.0 + 5.7 * step as f32).to_radians();
+            for step in 0..=16 {
+                let angle = (196.0 + 9.25 * step as f32).to_radians();
                 arc.push(egui::pos2(
-                    rect.center().x + rect.width() * 0.30 * angle.cos(),
-                    rect.center().y + rect.height() * 0.22 - rect.height() * 0.28 * angle.sin(),
+                    ip(rect, 0.50, 0.84).x + rect.width() * 0.30 * angle.cos(),
+                    ip(rect, 0.50, 0.84).y + rect.height() * 0.30 * angle.sin(),
                 ));
             }
             painter.add(egui::Shape::line(arc, stroke));
         }
         Icon::Equalizer => {
-            for (x, level) in [(0.26_f32, 0.38_f32), (0.50, 0.68), (0.74, 0.30)] {
-                painter.line_segment([ip(rect, x, 0.14), ip(rect, x, 0.86)], stroke);
-                painter.circle_filled(ip(rect, x, level), rect.width() * 0.09, color);
+            // Rieles tenues y mandos grandes: a 20 px se leía como tres barras.
+            let rail = egui::Stroke::new(stroke.width, stroke.color.gamma_multiply(0.58));
+            for (x, level) in [(0.24_f32, 0.34_f32), (0.50, 0.72), (0.76, 0.26)] {
+                painter.line_segment([ip(rect, x, 0.10), ip(rect, x, 0.90)], rail);
+                painter.circle_filled(ip(rect, x, level), rect.width() * 0.15, color);
             }
+        }
+        Icon::History => {
+            painter.circle_stroke(rect.center(), rect.width() * 0.36, stroke);
+            fill(vec![
+                ip(rect, 0.46, 0.35),
+                ip(rect, 0.46, 0.65),
+                ip(rect, 0.68, 0.50),
+            ]);
+        }
+        Icon::Trend => {
+            painter.line_segment([ip(rect, 0.10, 0.72), ip(rect, 0.38, 0.44)], stroke);
+            painter.line_segment([ip(rect, 0.38, 0.44), ip(rect, 0.55, 0.61)], stroke);
+            painter.line_segment([ip(rect, 0.55, 0.61), ip(rect, 0.86, 0.30)], stroke);
+            arrow_head(
+                painter,
+                ip(rect, 0.90, 0.24),
+                Vec2::new(1.0, -0.9),
+                rect.width() * 0.20,
+                stroke,
+            );
+        }
+        Icon::Chart => {
+            painter.line_segment([ip(rect, 0.10, 0.86), ip(rect, 0.90, 0.86)], stroke);
+            bar(0.24, 0.36, 0.56, 0.86, 0.03);
+            bar(0.44, 0.56, 0.36, 0.86, 0.03);
+            bar(0.64, 0.76, 0.48, 0.86, 0.03);
+        }
+        Icon::Playlist => {
+            painter.line_segment([ip(rect, 0.10, 0.28), ip(rect, 0.66, 0.28)], stroke);
+            painter.line_segment([ip(rect, 0.10, 0.50), ip(rect, 0.66, 0.50)], stroke);
+            painter.circle_filled(ip(rect, 0.28, 0.78), rect.width() * 0.10, color);
+            painter.line_segment([ip(rect, 0.38, 0.78), ip(rect, 0.38, 0.30)], stroke);
+            painter.line_segment([ip(rect, 0.38, 0.30), ip(rect, 0.56, 0.36)], stroke);
         }
         Icon::Palette => {
             painter.circle_stroke(rect.center(), rect.width() * 0.36, stroke);
             for (x, y) in [(0.38_f32, 0.40_f32), (0.62, 0.40), (0.50, 0.64)] {
                 painter.circle_filled(ip(rect, x, y), rect.width() * 0.07, color);
             }
+        }
+        Icon::Clock => {
+            painter.circle_stroke(rect.center(), rect.width() * 0.36, stroke);
+            painter.line_segment([rect.center(), ip(rect, 0.50, 0.28)], stroke);
+            painter.line_segment([rect.center(), ip(rect, 0.68, 0.60)], stroke);
         }
     }
 }
@@ -819,6 +1500,33 @@ fn icon_button(
     active: bool,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    paint_icon_button(ui, rect, &response, icon, color, active);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Botón de icono en un rectángulo fijo: para filas donde los botones tienen
+/// tamaños distintos y hay que centrarlos a mano (transporte).
+fn icon_button_at(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    id: egui::Id,
+    icon: Icon,
+    color: Color32,
+    active: bool,
+) -> egui::Response {
+    let response = ui.interact(rect, id, Sense::click());
+    paint_icon_button(ui, rect, &response, icon, color, active);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn paint_icon_button(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    response: &egui::Response,
+    icon: Icon,
+    color: Color32,
+    active: bool,
+) {
     let hover = ui
         .ctx()
         .animate_bool_with_time(response.id, response.hovered(), 0.12);
@@ -836,14 +1544,45 @@ fn icon_button(
         );
         paint_icon(painter, inner, icon, color);
     }
-
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Botón principal redondo (play/pausa) con halo que crece al pasar el ratón.
 fn play_button(ui: &mut egui::Ui, playing: bool, accent: Color32, ink: Color32) -> egui::Response {
-    let size = 38.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::click());
+    paint_play_button(ui, rect, &response, playing, accent, ink);
+    if playing {
+        ui.ctx().request_repaint_after(Duration::from_millis(50));
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Play/pausa en un rectángulo fijo, para centrarlo a mano con el resto del
+/// transporte.
+fn play_button_at(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    id: egui::Id,
+    playing: bool,
+    accent: Color32,
+    ink: Color32,
+) -> egui::Response {
+    let response = ui.interact(rect, id, Sense::click());
+    paint_play_button(ui, rect, &response, playing, accent, ink);
+    if playing {
+        ui.ctx().request_repaint_after(Duration::from_millis(50));
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn paint_play_button(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    response: &egui::Response,
+    playing: bool,
+    accent: Color32,
+    ink: Color32,
+) {
+    let size = rect.width();
     let hover = ui
         .ctx()
         .animate_bool_with_time(response.id, response.hovered(), 0.15);
@@ -862,11 +1601,6 @@ fn play_button(ui: &mut egui::Ui, playing: bool, accent: Color32, ink: Color32) 
             ink,
         );
     }
-
-    if playing {
-        ui.ctx().request_repaint_after(Duration::from_millis(50));
-    }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Ecualizador animado: barras que bailan mientras suena algo.
@@ -914,15 +1648,55 @@ struct Playlist {
     paths: Vec<PathBuf>,
 }
 
-/// Carpeta de datos (`~/.local/share/music-player`).
-fn data_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_DATA_HOME")
+/// Resuelve `~/…` a la carpeta personal (el resto se deja tal cual).
+fn expand_tilde(path: &str) -> PathBuf {
+    if let Some(rest) = path.strip_prefix("~/") {
+        if let Some(home) = home_dir() {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(path)
+}
+
+/// Carpeta personal: `$HOME` en Unix y `%USERPROFILE%` en Windows.
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("share"))
-        })
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("music-player")
+}
+
+/// Carpeta de datos (`~/.local/share/music-player` o `%APPDATA%\music-player`).
+#[cfg(not(windows))]
+fn data_dir() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home_dir().map(|home| home.join(".local").join("share")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("music-player")
+}
+
+#[cfg(windows)]
+fn data_dir() -> PathBuf {
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| home_dir().map(|home| home.join("AppData").join("Roaming")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("music-player")
+}
+
+/// Carpeta de configuración (`~/.config` o `%APPDATA%`).
+#[cfg(not(windows))]
+fn config_root() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home_dir().map(|h| h.join(".config")))
+}
+
+#[cfg(windows)]
+fn config_root() -> Option<PathBuf> {
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| home_dir().map(|h| h.join("AppData").join("Roaming")))
 }
 
 fn library_file() -> PathBuf {
@@ -991,6 +1765,49 @@ fn save_playlists_at(path: &Path, playlists: &[Playlist]) {
     write_lines(path, &lines);
 }
 
+/// Texto de una lista M3U a partir de las pistas de la cola.
+fn m3u_text(library: &[LibraryEntry], queue: &[usize]) -> (String, usize) {
+    let mut text = String::from("#EXTM3U\n");
+    let mut count = 0;
+    for &index in queue {
+        let Some(entry) = library.get(index) else {
+            continue;
+        };
+        let name = if entry.artist.is_empty() {
+            entry.title.clone()
+        } else {
+            format!("{} - {}", entry.artist, entry.title)
+        };
+        text.push_str(&format!(
+            "#EXTINF:{},{}\n{}\n",
+            entry.duration_secs.round() as i64,
+            name,
+            entry.path.display()
+        ));
+        count += 1;
+    }
+    (text, count)
+}
+
+/// Rutas de una lista M3U; las relativas se resuelven desde `base`.
+fn parse_m3u(text: &str, base: Option<&Path>) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut path = PathBuf::from(line);
+        if path.is_relative() {
+            if let Some(base) = base {
+                path = base.join(path);
+            }
+        }
+        paths.push(path);
+    }
+    paths
+}
+
 fn save_library(library: &[LibraryEntry]) {
     let lines: Vec<String> = library
         .iter()
@@ -1003,32 +1820,80 @@ fn queue_file() -> PathBuf {
     data_dir().join("queue.txt")
 }
 
-/// Guarda la cola (`pos=N` y una ruta por línea) para retomarla al abrir.
-fn save_queue_at(path: &Path, paths: &[PathBuf], position: usize) {
-    let mut lines = vec![format!("pos={position}")];
-    lines.extend(paths.iter().map(|p| p.to_string_lossy().into_owned()));
+/// Cola guardada entre sesiones: pistas, índice y punto de escucha.
+struct SavedQueue {
+    paths: Vec<PathBuf>,
+    position: usize,
+    secs: f64,
+    paused: bool,
+}
+
+/// Guarda la cola (`pos=`, `secs=`, `paused=` y una ruta por línea).
+fn save_queue_at(path: &Path, queue: &SavedQueue) {
+    let mut lines = vec![
+        format!("pos={}", queue.position),
+        format!("secs={:.3}", queue.secs.max(0.0)),
+        format!("paused={}", queue.paused),
+    ];
+    lines.extend(queue.paths.iter().map(|p| p.to_string_lossy().into_owned()));
     write_lines(path, &lines);
 }
 
-fn save_queue(paths: &[PathBuf], position: usize) {
-    save_queue_at(&queue_file(), paths, position);
+fn save_queue(queue: &SavedQueue) {
+    save_queue_at(&queue_file(), queue);
 }
 
-fn load_queue_at(path: &Path) -> (Vec<PathBuf>, usize) {
-    let mut paths = Vec::new();
-    let mut position = 0usize;
+/// Lee la cola. Los archivos antiguos (solo `pos=`) se aceptan tal cual,
+/// quedando en pausa al principio de la pista.
+fn load_queue_at(path: &Path) -> SavedQueue {
+    let mut queue = SavedQueue {
+        paths: Vec::new(),
+        position: 0,
+        secs: 0.0,
+        paused: true,
+    };
     for line in read_lines(path) {
         if let Some(value) = line.strip_prefix("pos=") {
-            position = value.trim().parse().unwrap_or(0);
+            queue.position = value.trim().parse().unwrap_or(0);
+        } else if let Some(value) = line.strip_prefix("secs=") {
+            queue.secs = value.trim().parse().unwrap_or(0.0);
+        } else if let Some(value) = line.strip_prefix("paused=") {
+            queue.paused = value.trim() != "false";
         } else {
-            paths.push(PathBuf::from(line));
+            queue.paths.push(PathBuf::from(line));
         }
     }
-    (paths, position)
+    queue
 }
 
-fn load_queue() -> (Vec<PathBuf>, usize) {
+fn load_queue() -> SavedQueue {
     load_queue_at(&queue_file())
+}
+
+/// Pasa el texto a minúsculas y sin tildes, para buscar «cancion» y encontrar
+/// «Canción», o «nina» y encontrar «Niña».
+pub fn normalize(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' | 'ã' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            _ => c,
+        })
+        .collect()
+}
+
+/// ¿La pista coincide con `needle` (ya normalizado)? Vacío significa todas.
+pub fn matches_filter(needle: &str, entry: &LibraryEntry) -> bool {
+    needle.is_empty()
+        || normalize(&entry.title).contains(needle)
+        || normalize(&entry.artist).contains(needle)
+        || normalize(&entry.album).contains(needle)
 }
 
 /// Bandas del ecualizador, en Hz.
@@ -1108,12 +1973,14 @@ fn save_audio_settings(eq: &EqSettings, crossfade: f32) {
 // yt-dlp, que descarga la pista a una caché local en m4a (AAC). A partir de
 // ahí la pista es un archivo más y funciona el seek como en cualquier otra.
 
-/// Resultado de una búsqueda en YouTube Music.
+/// Resultado de una búsqueda en YouTube.
 #[derive(Clone, Debug)]
 struct SearchResult {
     id: String,
     title: String,
+    /// Artista (o canal que publica la pista).
     channel: String,
+    duration_secs: f64,
 }
 
 /// Mensajes del hilo que importa una playlist o álbum.
@@ -1125,20 +1992,28 @@ enum ImportMsg {
 }
 
 fn yt_dlp_available() -> bool {
-    Command::new("yt-dlp")
-        .arg("--version")
-        .output()
-        .map(|out| out.status.success())
-        .unwrap_or(false)
+    yt::installed()
 }
 
 /// Carpeta de caché de las pistas de YouTube (m4a).
+#[cfg(not(windows))]
 fn yt_cache_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_CACHE_HOME")
+    std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("music-player").join("yt")
+        .or_else(|| home_dir().map(|h| h.join(".cache")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("music-player")
+        .join("yt")
+}
+
+#[cfg(windows)]
+fn yt_cache_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .or_else(|| home_dir().map(|h| h.join("AppData").join("Local")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("music-player")
+        .join("yt")
 }
 
 fn yt_cache_path(video_id: &str) -> PathBuf {
@@ -1158,53 +2033,62 @@ fn urlencode(input: &str) -> String {
 }
 
 fn yt_search(query: &str) -> Result<Vec<SearchResult>, String> {
-    let url = format!("https://music.youtube.com/search?q={}", urlencode(query));
-    let output = Command::new("yt-dlp")
-        .args([
-            "--no-warnings",
-            "--flat-playlist",
-            "--playlist-end",
-            "15",
-            "--print",
-            "%(id)s|||%(title)s|||%(channel)s",
-        ])
-        .arg(&url)
-        .output()
-        .map_err(|e| format!("no se pudo ejecutar yt-dlp: {e}"))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let last = stderr
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("error desconocido");
-        return Err(format!("la búsqueda falló: {last}"));
-    }
-
+    // La búsqueda normal de YouTube devuelve artista y duración sin tener que
+    // abrir cada vídeo (la de YouTube Music los deja vacíos al listar rápido).
+    let url = format!(
+        "https://www.youtube.com/results?search_query={}",
+        urlencode(query)
+    );
+    let args = vec![
+        String::from("--no-warnings"),
+        String::from("--flat-playlist"),
+        String::from("--playlist-end"),
+        String::from("40"),
+        String::from("--print"),
+        String::from("%(id)s|||%(title)s|||%(channel)s|||%(duration)s"),
+        url,
+    ];
+    let output = yt::run(&args).map_err(|err| format!("la búsqueda falló: {err}"))?;
     Ok(parse_yt_lines(&String::from_utf8_lossy(&output.stdout)))
 }
 
-/// Convierte la salida `id|||título|||canal` de yt-dlp en resultados.
+/// Quita el sufijo que YouTube añade a los canales de música («X - Topic»).
+fn clean_artist(name: &str) -> String {
+    let name = name.trim();
+    let name = name.strip_suffix(" - Topic").unwrap_or(name).trim();
+    if name == "NA" {
+        String::new()
+    } else {
+        name.to_string()
+    }
+}
+
+/// Convierte la salida `id|||título|||canal|||duración` de yt-dlp.
 fn parse_yt_lines(text: &str) -> Vec<SearchResult> {
-    let mut results = Vec::new();
+    let mut results: Vec<SearchResult> = Vec::new();
     for line in text.lines() {
         let mut parts = line.split("|||");
         let (Some(id), Some(title)) = (parts.next(), parts.next()) else {
             continue;
         };
-        let channel = parts.next().unwrap_or("");
-        if id.is_empty() || title.is_empty() || title == "NA" {
+        let channel = clean_artist(parts.next().unwrap_or(""));
+        let duration = parts
+            .next()
+            .and_then(|value| value.trim().parse::<f64>().ok())
+            .unwrap_or(0.0);
+        // Los identificadores de vídeo de YouTube tienen 11 caracteres; el
+        // resto son canales, playlists y anuncios que no se pueden reproducir.
+        if id.len() != 11 || title.is_empty() || title == "NA" {
+            continue;
+        }
+        if results.iter().any(|result| result.id == id) {
             continue;
         }
         results.push(SearchResult {
             id: id.to_string(),
             title: title.to_string(),
-            channel: if channel == "NA" {
-                String::new()
-            } else {
-                channel.to_string()
-            },
+            channel,
+            duration_secs: duration,
         });
     }
     results
@@ -1212,29 +2096,16 @@ fn parse_yt_lines(text: &str) -> Vec<SearchResult> {
 
 /// Resuelve una playlist, álbum o enlace de YouTube Music en sus pistas.
 fn yt_resolve(url: &str) -> Result<Vec<SearchResult>, String> {
-    let output = Command::new("yt-dlp")
-        .args([
-            "--no-warnings",
-            "--flat-playlist",
-            "--playlist-end",
-            "100",
-            "--print",
-            "%(id)s|||%(title)s|||%(channel)s",
-        ])
-        .arg(url)
-        .output()
-        .map_err(|e| format!("no se pudo ejecutar yt-dlp: {e}"))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let last = stderr
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("error desconocido");
-        return Err(format!("no se pudo leer el enlace: {last}"));
-    }
-
+    let args = vec![
+        String::from("--no-warnings"),
+        String::from("--flat-playlist"),
+        String::from("--playlist-end"),
+        String::from("100"),
+        String::from("--print"),
+        String::from("%(id)s|||%(title)s|||%(channel)s|||%(duration)s"),
+        url.to_string(),
+    ];
+    let output = yt::run(&args).map_err(|err| format!("no se pudo leer el enlace: {err}"))?;
     Ok(parse_yt_lines(&String::from_utf8_lossy(&output.stdout)))
 }
 
@@ -1246,18 +2117,17 @@ fn yt_fetch_thumbnail(video_id: &str) {
     if thumb.is_file() || !dir.is_dir() {
         return;
     }
-    let _ = Command::new("yt-dlp")
-        .args([
-            "--no-warnings",
-            "--skip-download",
-            "--write-thumbnail",
-            "--convert-thumbnails",
-            "jpg",
-            "-o",
-        ])
-        .arg(dir.join("%(id)s.%(ext)s"))
-        .arg(format!("https://music.youtube.com/watch?v={video_id}"))
-        .output();
+    let args = vec![
+        String::from("--no-warnings"),
+        String::from("--skip-download"),
+        String::from("--write-thumbnail"),
+        String::from("--convert-thumbnails"),
+        String::from("jpg"),
+        String::from("-o"),
+        dir.join("%(id)s.%(ext)s").to_string_lossy().into_owned(),
+        format!("https://music.youtube.com/watch?v={video_id}"),
+    ];
+    yt::run_quiet(&args);
 }
 
 fn yt_fetch(video_id: &str) -> Result<PathBuf, String> {
@@ -1270,35 +2140,23 @@ fn yt_fetch(video_id: &str) -> Result<PathBuf, String> {
     let dir = yt_cache_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
 
-    let output = Command::new("yt-dlp")
-        .args([
-            "--no-warnings",
-            "--no-playlist",
-            "-x",
-            "--audio-format",
-            "m4a",
-            "--audio-quality",
-            "5",
-            "--embed-metadata",
-            "--write-thumbnail",
-            "--convert-thumbnails",
-            "jpg",
-            "-o",
-        ])
-        .arg(dir.join("%(id)s.%(ext)s"))
-        .arg(format!("https://music.youtube.com/watch?v={video_id}"))
-        .output()
-        .map_err(|e| format!("no se pudo ejecutar yt-dlp: {e}"))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let last = stderr
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("error desconocido");
-        return Err(format!("no se pudo descargar la pista: {last}"));
-    }
+    let args = vec![
+        String::from("--no-warnings"),
+        String::from("--no-playlist"),
+        String::from("-x"),
+        String::from("--audio-format"),
+        String::from("m4a"),
+        String::from("--audio-quality"),
+        String::from("5"),
+        String::from("--embed-metadata"),
+        String::from("--write-thumbnail"),
+        String::from("--convert-thumbnails"),
+        String::from("jpg"),
+        String::from("-o"),
+        dir.join("%(id)s.%(ext)s").to_string_lossy().into_owned(),
+        format!("https://music.youtube.com/watch?v={video_id}"),
+    ];
+    yt::run(&args).map_err(|err| format!("no se pudo descargar la pista: {err}"))?;
 
     if path.is_file() {
         Ok(path)
@@ -1328,19 +2186,14 @@ fn yt_cached_id(path: &Path) -> Option<String> {
 
 /// Pide a yt-dlp el título y el artista de una pista sin descargarla.
 fn yt_metadata(video_id: &str) -> Option<(String, String)> {
-    let output = Command::new("yt-dlp")
-        .args([
-            "--no-warnings",
-            "--skip-download",
-            "--print",
-            "%(track)s|||%(artist)s|||%(title)s|||%(uploader)s",
-        ])
-        .arg(format!("https://music.youtube.com/watch?v={video_id}"))
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
+    let args = vec![
+        String::from("--no-warnings"),
+        String::from("--skip-download"),
+        String::from("--print"),
+        String::from("%(track)s|||%(artist)s|||%(title)s|||%(uploader)s"),
+        format!("https://music.youtube.com/watch?v={video_id}"),
+    ];
+    let output = yt::run(&args).ok()?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let line = stdout.lines().last()?.to_string();
     let parts: Vec<&str> = line.split("|||").collect();
@@ -1388,16 +2241,20 @@ enum PresenceCmd {
 }
 
 /// Estado de la conexión con Discord, para mostrarlo en la interfaz.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum PresenceStatus {
     Disabled,
     Connecting,
     Connected,
-    Error,
+    /// Discord rechazó la actividad o no se pudo conectar; lleva el motivo.
+    Error(String),
 }
 
-/// Client ID de Discord desde `DISCORD_CLIENT_ID` o desde
-/// `~/.config/music-player/discord_client_id`.
+/// Client ID de Discord, por orden: `DISCORD_CLIENT_ID`, el archivo
+/// `music-player/discord_client_id` de la carpeta de configuración y, como
+/// último recurso, el ID integrado al compilar con `APOLO_DISCORD_CLIENT_ID`.
+/// Así una compilación oficial puede traer la actividad activada sin que el
+/// usuario configure nada, pero el archivo siempre manda.
 fn discord_client_id() -> Option<String> {
     if let Ok(id) = std::env::var("DISCORD_CLIENT_ID") {
         let id = id.trim().to_string();
@@ -1406,15 +2263,20 @@ fn discord_client_id() -> Option<String> {
         }
     }
 
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    let text = std::fs::read_to_string(base.join("music-player").join("discord_client_id")).ok()?;
-    let id = text.trim().to_string();
-    if id.is_empty() {
+    if let Some(base) = config_root() {
+        if let Ok(text) = std::fs::read_to_string(base.join("music-player").join("discord_client_id")) {
+            let id = text.trim().to_string();
+            if !id.is_empty() {
+                return Some(id);
+            }
+        }
+    }
+
+    let compiled = option_env!("APOLO_DISCORD_CLIENT_ID").unwrap_or("").trim();
+    if compiled.is_empty() {
         None
     } else {
-        Some(id)
+        Some(compiled.to_string())
     }
 }
 
@@ -1439,62 +2301,71 @@ fn spawn_presence_worker(
 ) -> Sender<PresenceCmd> {
     let (tx, rx) = std::sync::mpsc::channel::<PresenceCmd>();
     std::thread::spawn(move || {
-        let mut client: Option<DiscordIpcClient> = None;
+        let mut client = discord::Client::new(&client_id);
         let mut last_cmd: Option<PresenceCmd> = None;
-
+        let mut sent_at: Option<Instant> = None;
+        let mut reported = PresenceStatus::Connecting;
         let _ = status.send(PresenceStatus::Connecting);
 
         loop {
-            // `recv_timeout` permite reintentar la conexión aunque no haya
-            // cambios de pista (p. ej. si Discord se abre después que la app).
-            let cmd = match rx.recv_timeout(Duration::from_secs(20)) {
+            // Se despierta cada pocos segundos para reconectar si Discord se
+            // cerró o se abrió después que la app, sin bloquear la interfaz.
+            let incoming = match rx.recv_timeout(Duration::from_secs(5)) {
                 Ok(cmd) => Some(cmd),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             };
-
-            if let Some(cmd) = cmd {
+            let had_cmd = incoming.is_some();
+            if let Some(cmd) = incoming {
                 last_cmd = Some(cmd);
-            } else if client.is_some() {
-                continue;
             }
 
-            if client.is_none() {
-                let mut candidate = DiscordIpcClient::new(&client_id).ok();
-                let connected = match candidate.as_mut() {
-                    Some(candidate) => candidate.connect().is_ok(),
-                    None => false,
-                };
-                if connected {
-                    client = candidate;
-                    let _ = status.send(PresenceStatus::Connected);
-                } else {
-                    let _ = status.send(PresenceStatus::Error);
-                    continue;
+            if !client.is_connected() {
+                match client.connect() {
+                    Ok(()) => {
+                        sent_at = None;
+                        if reported != PresenceStatus::Connected {
+                            reported = PresenceStatus::Connected;
+                            let _ = status.send(reported.clone());
+                        }
+                    }
+                    Err(err) => {
+                        let state = PresenceStatus::Error(err);
+                        if reported != state {
+                            reported = state.clone();
+                            let _ = status.send(state);
+                        }
+                        continue;
+                    }
                 }
             }
 
-            // Tras reconectar se reenvía el último estado conocido.
             let Some(cmd) = last_cmd.clone() else {
                 continue;
             };
-            let Some(ipc) = client.as_mut() else {
-                continue;
-            };
 
-            let sent = match &cmd {
-                PresenceCmd::Clear => ipc.clear_activity().is_ok(),
+            // La actividad se reenvía cada 20 s: Discord la descarta si el
+            // cliente se reinició y así se recupera sola.
+            let refresh = match sent_at {
+                Some(at) => at.elapsed() >= Duration::from_secs(20),
+                None => true,
+            };
+            if !had_cmd && !refresh {
+                continue;
+            }
+
+            let result = match &cmd {
+                PresenceCmd::Clear => client.clear(),
                 PresenceCmd::Paused {
                     title,
                     artist,
                     album,
-                } => {
-                    let state = presence_state(artist, album);
-                    let payload = activity::Activity::new()
-                        .details(title)
-                        .state(&state);
-                    ipc.set_activity(payload).is_ok()
-                }
+                } => client.set_activity(&discord::Activity {
+                    details: title.clone(),
+                    state: presence_state(artist, album),
+                    start_ms: None,
+                    end_ms: None,
+                }),
                 PresenceCmd::Playing {
                     title,
                     artist,
@@ -1502,24 +2373,38 @@ fn spawn_presence_worker(
                     elapsed_secs,
                     duration_secs,
                 } => {
-                    let state = presence_state(artist, album);
                     let start = now_ms() - (*elapsed_secs * 1000.0) as i64;
-                    let mut stamps = activity::Timestamps::new().start(start);
-                    if *duration_secs > 0.5 {
-                        stamps = stamps.end(start + (*duration_secs * 1000.0) as i64);
-                    }
-                    let payload = activity::Activity::new()
-                        .details(title)
-                        .state(&state)
-                        .timestamps(stamps);
-                    ipc.set_activity(payload).is_ok()
+                    client.set_activity(&discord::Activity {
+                        details: title.clone(),
+                        state: presence_state(artist, album),
+                        start_ms: Some(start),
+                        end_ms: if *duration_secs > 0.5 {
+                            Some(start + (*duration_secs * 1000.0) as i64)
+                        } else {
+                            None
+                        },
+                    })
                 }
             };
 
-                        // Si Discord se cerró o rechazó el mensaje, se reintenta más tarde.
-            if !sent {
-                client = None;
-                let _ = status.send(PresenceStatus::Error);
+            match result {
+                Ok(()) => {
+                    sent_at = Some(Instant::now());
+                    if reported != PresenceStatus::Connected {
+                        reported = PresenceStatus::Connected;
+                        let _ = status.send(reported.clone());
+                    }
+                }
+                Err(err) => {
+                    // Se cierra la conexión y se reintenta en la próxima vuelta.
+                    client.disconnect();
+                    sent_at = None;
+                    let state = PresenceStatus::Error(err);
+                    if reported != state {
+                        reported = state.clone();
+                        let _ = status.send(state);
+                    }
+                }
             }
         }
     });
@@ -1547,6 +2432,11 @@ struct PlayerState {
     queue_position: usize,
     sink: Option<Sink>,
     playing: bool,
+    /// Segundo donde se dejó la pista guardada, para mostrarlo en pausa.
+    resume_hint: Option<f64>,
+    /// Segundo de la pista en el que empieza el audio del sink actual (tras
+    /// un salto), porque `Sink::get_pos` vuelve a contar desde cero.
+    seek_base: f64,
     /// Volumen de salida (0..1).
     volume: f32,
     output: Option<(OutputStream, OutputStreamHandle)>,
@@ -1556,13 +2446,22 @@ struct PlayerState {
     eq: Arc<Mutex<EqSettings>>,
     /// Fundido cruzado activo (si lo hay).
     fade: Option<FadeState>,
+    /// Veces que se ha reproducido cada pista (ruta → veces).
+    plays: std::collections::HashMap<String, u64>,
+    /// Segundos escuchados por pista (ruta → segundos).
+    listen_secs: std::collections::HashMap<String, u64>,
+    /// Reproducciones recientes: (segundos unix, ruta), de vieja a nueva.
+    history: Vec<(i64, PathBuf)>,
+    /// Segundos de escucha pendientes de redondear al contador.
+    pending_secs: f64,
 }
 
 impl PlayerState {
     fn elapsed(&self) -> f64 {
         self.sink
             .as_ref()
-            .map(|s| s.get_pos().as_secs_f64())
+            .map(|s| self.seek_base + s.get_pos().as_secs_f64())
+            .or(self.resume_hint)
             .unwrap_or(0.0)
     }
 
@@ -1629,6 +2528,7 @@ impl PlayerState {
         sink.set_volume(0.0);
         sink.play();
 
+        self.seek_base = 0.0;
         self.cancel_fade();
         let Some(old) = self.sink.replace(sink) else {
             self.sink = None;
@@ -1701,6 +2601,8 @@ impl PlayerState {
             return false;
         }
         self.queue_position = position.min(self.queue.len() - 1);
+        self.resume_hint = None;
+        self.seek_base = 0.0;
 
         let Some(entry) = self.current().cloned() else {
             return false;
@@ -1736,10 +2638,63 @@ impl PlayerState {
         sink.play();
 
         self.sink = Some(sink);
+        self.seek_base = seek_secs.max(0.0);
         self.playing = true;
         self.cover = None;
         self.cover_for = None;
+        // Los saltos de tiempo no cuentan como escucha nueva.
+        if seek_secs <= 0.5 {
+            self.record_play(&entry.path);
+        }
         true
+    }
+
+    /// Suma una escucha a la pista, la apunta al historial y guarda.
+    fn record_play(&mut self, path: &Path) {
+        let key = path.to_string_lossy().into_owned();
+        *self.plays.entry(key).or_insert(0) += 1;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_secs() as i64)
+            .unwrap_or(0);
+        match self.history.last_mut() {
+            // Repetir la misma pista no llena el historial; solo actualiza la hora.
+            Some((stamp, last)) if last == path => *stamp = now,
+            _ => {
+                self.history.push((now, path.to_path_buf()));
+                if self.history.len() > 500 {
+                    let excess = self.history.len() - 500;
+                    self.history.drain(0..excess);
+                }
+            }
+        }
+        self.save_stats();
+    }
+
+    /// Suma tiempo de escucha a la pista actual, redondeando al segundo.
+    fn add_listen(&mut self, secs: f64) {
+        if !self.playing || secs <= 0.0 {
+            return;
+        }
+        let Some(entry) = self.current() else {
+            return;
+        };
+        let key = entry.path.to_string_lossy().into_owned();
+        self.pending_secs += secs;
+        if self.pending_secs >= 1.0 {
+            let whole = self.pending_secs.floor();
+            *self.listen_secs.entry(key).or_insert(0) += whole as u64;
+            self.pending_secs -= whole;
+        }
+    }
+
+    /// Guarda contadores, segundos e historial de una vez.
+    fn save_stats(&self) {
+        save_plays(&PlayStats {
+            counts: self.plays.clone(),
+            seconds: self.listen_secs.clone(),
+        });
+        save_history(&self.history);
     }
 
     /// Cambia el volumen (0..1) y lo aplica al sonido en curso.
@@ -1758,6 +2713,7 @@ impl PlayerState {
                 }
                 self.cancel_fade();
                 self.playing = false;
+                self.save_stats();
             } else {
                 if let Some(sink) = self.sink.as_ref() {
                     sink.play();
@@ -1765,7 +2721,8 @@ impl PlayerState {
                 self.playing = true;
             }
         } else if !self.queue.is_empty() {
-            self.start_track(self.queue_position, 0.0);
+            let resume = self.resume_hint.take().unwrap_or(0.0);
+            self.start_track(self.queue_position, resume);
         }
     }
 
@@ -1789,6 +2746,8 @@ impl PlayerState {
             sink.stop();
         }
         self.playing = false;
+        self.resume_hint = None;
+        self.seek_base = 0.0;
     }
 
     /// Reanuda la pista actual desde `secs`, conservando el estado pausa/play.
@@ -1830,6 +2789,9 @@ impl PlayerState {
 // ---------------------------------------------------------------------------
 
 /// Acciones que la interfaz pide ejecutar tras dibujarse.
+// En Windows MPRIS no construye algunas variantes, pero se mantienen para
+// compartir el mismo código de la interfaz.
+#[cfg_attr(not(unix), allow(dead_code))]
 #[derive(Clone)]
 enum Action {
     ScanDefault,
@@ -1848,14 +2810,37 @@ enum Action {
     SearchYt,
     PlayYt(usize),
     ImportYt,
+    UpdateYtdlp,
     ToggleShuffle,
+    SetShuffle(bool),
+    SetLoop(LoopMode),
     CycleLoop,
+    Quit,
     PlayLibrary(usize),
     AddToPlaylist(usize),
     CreatePlaylist,
     PlayPlaylist(usize),
     DeletePlaylist(usize),
     PlayPlaylistTrack(usize, usize),
+    /// Quita una pista de la biblioteca (el archivo queda en el disco).
+    RemoveFromLibrary(usize),
+    /// Quita una pista concreta de una playlist.
+    RemovePlaylistTrack(usize, usize),
+    /// Quita de la biblioteca todas las pistas de un álbum.
+    RemoveAlbum(String),
+    /// Fondo del panel central: `None` vuelve al color del tema.
+    SetBackground(Option<String>),
+    SetBackgroundOpacity(f32),
+    /// Tomar (o no) los colores de la foto como tema de la aplicación.
+    SetImageTheme(bool),
+    /// Guarda la apariencia actual como un tema con ese nombre.
+    SaveTheme(String),
+    /// Borra el tema guardado en esa posición.
+    DeleteTheme(usize),
+    /// Aplica el tema guardado en esa posición.
+    ApplyTheme(usize),
+    /// Importa una imagen y la guarda (y aplica) como tema.
+    ImportTheme { name: String, path: String },
     SetView(View),
     OpenPlaylist(usize),
     SetVolume(f32),
@@ -1864,6 +2849,20 @@ enum Action {
     QueueMoveDown(usize),
     QueueRemove(usize),
     PlayCollection(Vec<usize>),
+    /// Guarda la cola como lista M3U en esa ruta (vacía = carpeta de datos).
+    ExportM3u(String),
+    /// Añade a la cola las pistas de una lista M3U.
+    ImportM3u(String),
+    /// Detiene la música dentro de N minutos (`None` desactiva).
+    SetSleepTimer(Option<u32>),
+    QueueDragStart(usize),
+    QueueDragEnd(usize),
+    ToggleSelect(usize),
+    SelectRange(Vec<usize>),
+    ClearSelection,
+    PlaySelected,
+    AddSelectedToPlaylist,
+    RemoveSelected,
 }
 
 /// Mensajes del hilo que arregla los nombres de las pistas de YouTube.
@@ -1879,6 +2878,14 @@ enum RepairMsg {
     },
 }
 
+/// Borrado pendiente de confirmación desde la interfaz.
+#[derive(Clone)]
+struct Confirm {
+    title: String,
+    body: String,
+    action: Action,
+}
+
 /// Sección que se muestra en el panel central.
 #[derive(Clone, PartialEq, Eq)]
 enum View {
@@ -1890,6 +2897,8 @@ enum View {
     Queue,
     YouTube,
     Playlist(usize),
+    Home,
+    History,
 }
 
 pub struct App {
@@ -1903,6 +2912,13 @@ pub struct App {
     ctx: egui::Context,
     /// `false` si `yt-dlp` no está disponible.
     yt_ok: bool,
+    /// Versión detectada, para mostrarla en la sección de YouTube.
+    yt_version: Option<String>,
+    /// `true` si se usa la copia gestionada en la caché (actualizable sin sudo).
+    yt_managed: bool,
+    /// Hay una descarga/actualización de yt-dlp en curso.
+    yt_updating: bool,
+    yt_update_rx: Option<Receiver<Result<yt::Update, String>>>,
     search_input: String,
     search_results: Vec<SearchResult>,
     search_rx: Option<Receiver<Result<Vec<SearchResult>, String>>>,
@@ -1953,10 +2969,59 @@ pub struct App {
     settings: Settings,
     /// Ventana de apariencia abierta.
     appearance_window: bool,
+    /// Panel de personalización del tablero de Inicio abierto.
+    home_customize: bool,
+    /// Cuándo apareció Inicio, para animar la entrada de las tarjetas.
+    home_anim_at: Option<Instant>,
+    /// Texto del widget de búsqueda rápida de Inicio.
+    home_search: String,
+    /// Tarjeta recién movida, para el destello al reordenar.
+    home_flash: Option<(HomeWidget, Instant)>,
+    /// Última vez que se guardaron las escuchas mientras sonaba algo.
+    stats_saved_at: Option<Instant>,
+    /// Borrado a la espera de que el usuario confirme.
+    confirm: Option<Confirm>,
+    /// Ruta escrita en Ajustes para usar como fondo.
+    bg_input: String,
+    /// Foto de fondo ya decodificada y la ruta de la que salió.
+    bg_texture: Option<egui::TextureHandle>,
+    bg_loaded: Option<String>,
+    /// Colores sacados de la foto para el tema (si está activado).
+    image_palette: Option<ImagePalette>,
+    /// Logo de la aplicación ya cargado como textura.
+    logo: Option<egui::TextureHandle>,
+    /// Temas guardados por el usuario.
+    saved_themes: Vec<SavedTheme>,
+    /// Nombre escrito para guardar/importar un tema.
+    theme_name_input: String,
+    /// Ruta escrita para importar un tema desde una imagen.
+    theme_import_input: String,
     /// Última vez que se guardó la geometría de la ventana.
     window_save_at: Option<Instant>,
     /// Firma de la cola ya guardada, para no escribir el archivo en cada frame.
     queue_sig: u64,
+    /// Segundo ya escrito en la firma de la cola (evita escribir cada frame).
+    queue_secs: i64,
+    /// Última vez que se guardó la cola con la reproducción en marcha.
+    queue_saved_at: Option<Instant>,
+    /// Anuncio MPRIS en el bus de sesión (None si no se pudo arrancar).
+    mpris: Option<mpris::Mpris>,
+    /// Pista y estado ya publicados en MPRIS, para no repetir señales.
+    mpris_key: Option<(String, bool, bool, u8, i32)>,
+    /// Última vez que se actualizó la posición en MPRIS.
+    mpris_at: Option<Instant>,
+    /// Instante en el que el temporizador detiene la música.
+    sleep_at: Option<Instant>,
+    /// Ventana del temporizador abierta.
+    sleep_window: bool,
+    /// Ruta de la lista M3U que se exporta o se añade a la cola.
+    m3u_input: String,
+    /// Pistas de la biblioteca marcadas con Ctrl o Mayús.
+    selection: Vec<usize>,
+    /// Última pista marcada, para seleccionar rangos con Mayús.
+    selection_anchor: Option<usize>,
+    /// Fila de la cola que se está arrastrando.
+    queue_drag: Option<usize>,
 }
 
 /// Modo de repetición al terminar una pista.
@@ -1983,12 +3048,126 @@ impl LoopMode {
             LoopMode::One => "una",
         }
     }
+
+    /// Código corto para comparar estados sin depender del orden del enum.
+    fn code(self) -> u8 {
+        match self {
+            LoopMode::Off => 0,
+            LoopMode::All => 1,
+            LoopMode::One => 2,
+        }
+    }
+}
+
+/// Carpetas y familias de fuentes del sistema que se usan como respaldo.
+#[cfg(unix)]
+fn system_font_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for family in [
+        "Noto Sans CJK JP",
+        "Noto Sans CJK SC",
+        "Noto Sans",
+        "Noto Sans Symbols 2",
+        "Noto Sans Arabic",
+        "Noto Sans Devanagari",
+        "Noto Sans Thai",
+        "DejaVu Sans",
+        "FreeSans",
+        "Symbola",
+    ] {
+        let Ok(output) = std::process::Command::new("fc-match")
+            .args(["-f", "%{file}", family])
+            .output()
+        else {
+            continue;
+        };
+        if !output.status.success() {
+            continue;
+        }
+        let file = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if !file.is_empty() {
+            paths.push(PathBuf::from(file));
+        }
+    }
+    // Rutas habituales por si fontconfig no está (o no conoce la familia).
+    for fallback in [
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+    ] {
+        paths.push(PathBuf::from(fallback));
+    }
+    paths
+}
+
+#[cfg(windows)]
+fn system_font_paths() -> Vec<PathBuf> {
+    let dir = std::env::var_os("WINDIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\Windows"))
+        .join("Fonts");
+    [
+        "segoeui.ttf",
+        "seguisym.ttf",
+        "arial.ttf",
+        "tahoma.ttf",
+        "misaki.ttf",
+        "malgun.ttf",
+        "msyh.ttc",
+        "meiryo.ttc",
+        "Nirmala.ttf",
+    ]
+    .iter()
+    .map(|name| dir.join(name))
+    .collect()
+}
+
+/// Añade fuentes del sistema como último recurso para que los títulos con
+/// alfabetos no latinos (chino, japonés, coreano, árabe, símbolos…) no
+/// aparezcan como cuadrados en la interfaz.
+fn install_fallback_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let mut seen = std::collections::HashSet::new();
+    let mut position = 0;
+    for path in system_font_paths() {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        // Solo sfnt válidos (ttf, otf o colección ttc): egui aborta si el
+        // archivo no se puede interpretar como fuente.
+        let ok = matches!(
+            bytes.get(..4),
+            Some([0x00, 0x01, 0x00, 0x00]) | Some(b"OTTO") | Some(b"ttcf") | Some(b"true")
+        );
+        if !ok {
+            continue;
+        }
+        let key = format!("sistema-{position}");
+        position += 1;
+        fonts.font_data.insert(
+            key.clone(),
+            std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+        );
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts.families.entry(family).or_default().push(key.clone());
+        }
+    }
+    ctx.set_fonts(fonts);
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        install_fallback_fonts(&cc.egui_ctx);
         let mut st = PlayerState::default();
         st.volume = 1.0;
+        let stats = load_plays();
+        st.plays = stats.counts;
+        st.listen_secs = stats.seconds;
+        st.history = load_history();
         if let Ok(output) = OutputStream::try_default() {
             st.output = Some(output);
         }
@@ -2003,29 +3182,52 @@ impl App {
                 }
             }
         }
-        let (saved_queue, saved_position) = load_queue();
+        let saved = load_queue();
         let mut restored = Vec::new();
-        for path in saved_queue {
-            if let Some(index) = st.library.iter().position(|entry| entry.path == path) {
+        for path in &saved.paths {
+            if let Some(index) = st.library.iter().position(|entry| entry.path == *path) {
                 if !restored.contains(&index) {
                     restored.push(index);
                 }
             }
         }
         if !restored.is_empty() {
-            st.queue_position = saved_position.min(restored.len() - 1);
+            st.queue_position = saved.position.min(restored.len() - 1);
             st.queue = restored;
+            // Retoma donde se dejó, pero en pausa: sin audio sorpresa al abrir.
+            let resume = if let Some(entry) = st.entry_at(st.queue_position) {
+                if saved.secs > 0.5 && saved.secs + 0.25 < entry.duration_secs {
+                    Some(saved.secs)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            st.resume_hint = resume;
         } else if !st.library.is_empty() {
             st.queue = (0..st.library.len()).collect();
         }
 
         let settings = load_settings();
-        let theme = theme_from(settings.kind, settings.accent, settings.density);
+        let image_palette = if settings.image_theme {
+            settings.background.as_deref().and_then(image_palette)
+        } else {
+            None
+        };
+        let saved_themes = load_themes();
+        let logo = load_logo_texture(&cc.egui_ctx);
+        let theme = apply_image_palette(
+            theme_from(settings.kind, settings.accent, settings.density),
+            image_palette,
+            settings.kind,
+        );
 
         let (eq_settings, crossfade_secs) = load_audio_settings();
         let eq = Arc::new(Mutex::new(eq_settings));
         st.eq = eq.clone();
         let (hotkeys, hotkey_actions) = Self::setup_media_keys(cc.egui_ctx.clone());
+        let mpris = mpris::Mpris::spawn(hotkey_actions.clone(), cc.egui_ctx.clone());
 
         let mut presence_status_rx = None;
         let presence = discord_client_id().map(|id| {
@@ -2039,6 +3241,20 @@ impl App {
             PresenceStatus::Disabled
         };
 
+        // Una comprobación diaria de la copia gestionada; nunca bloquea el arranque.
+        let mut yt_update_rx = None;
+        if yt::auto_update_due() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let ctx = cc.egui_ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(yt::update());
+                ctx.request_repaint();
+            });
+            yt_update_rx = Some(rx);
+        }
+        let yt_updating = yt_update_rx.is_some();
+
+        let bg_input = settings.background.clone().unwrap_or_default();
         let app = Self {
             theme,
             st,
@@ -2046,6 +3262,10 @@ impl App {
             audio_ok,
             ctx: cc.egui_ctx.clone(),
             yt_ok: yt_dlp_available(),
+            yt_version: yt::version(),
+            yt_managed: yt::source() == yt::Source::Managed,
+            yt_updating,
+            yt_update_rx,
             search_input: String::new(),
             search_results: Vec::new(),
             search_rx: None,
@@ -2066,7 +3286,8 @@ impl App {
             playlists: load_playlists(),
             selected_playlist: None,
             new_playlist_name: String::new(),
-            view: View::Library,
+            // La app abre en Inicio, con lo recién agregado y lo más escuchado.
+            view: View::Home,
             filter: String::new(),
             thumbs: std::collections::HashMap::new(),
             repair_rx: None,
@@ -2080,8 +3301,33 @@ impl App {
             focus_search: false,
             settings,
             appearance_window: false,
+            home_customize: false,
+            home_anim_at: Some(Instant::now()),
+            home_search: String::new(),
+            home_flash: None,
+            stats_saved_at: None,
+            confirm: None,
+            bg_input,
+            bg_texture: None,
+            bg_loaded: None,
+            image_palette,
+            logo,
+            saved_themes,
+            theme_name_input: String::new(),
+            theme_import_input: String::new(),
             window_save_at: None,
             queue_sig: 0,
+            queue_secs: -1,
+            queue_saved_at: None,
+            mpris,
+            mpris_key: None,
+            mpris_at: None,
+            sleep_at: None,
+            sleep_window: false,
+            m3u_input: String::new(),
+            selection: Vec::new(),
+            selection_anchor: None,
+            queue_drag: None,
         };
 
         // Conectar ya al arrancar y borrar la actividad de una sesión anterior.
@@ -2093,8 +3339,140 @@ impl App {
 
     /// Recalcula el tema con los ajustes actuales y los guarda en disco.
     fn refresh_theme(&mut self) {
-        self.theme = theme_from(self.settings.kind, self.settings.accent, self.settings.density);
+        self.theme = apply_image_palette(
+            theme_from(self.settings.kind, self.settings.accent, self.settings.density),
+            self.image_palette,
+            self.settings.kind,
+        );
         save_settings(&self.settings);
+    }
+
+    /// Vuelve a leer los colores de la foto de fondo (o los olvida).
+    fn refresh_image_palette(&mut self) {
+        self.image_palette = if self.settings.image_theme {
+            self.settings.background.as_deref().and_then(image_palette)
+        } else {
+            None
+        };
+    }
+
+    /// Activa o desactiva el tema sacado de la foto.
+    fn set_image_theme(&mut self, enabled: bool) {
+        if enabled && self.settings.background.is_none() {
+            self.status = Some(String::from(
+                "Elige primero una foto de fondo para tomar sus colores.",
+            ));
+            return;
+        }
+        self.settings.image_theme = enabled;
+        self.refresh_image_palette();
+        self.refresh_theme();
+        self.status = Some(
+            if enabled {
+                "Tema tomado de los colores de la foto."
+            } else {
+                "Tema con los colores de siempre."
+            }
+            .to_string(),
+        );
+    }
+
+    fn save_theme(&mut self, requested_name: &str) {
+        let base = if requested_name.trim().is_empty() {
+            format!("Tema {}", self.saved_themes.len() + 1)
+        } else {
+            requested_name.trim().to_string()
+        };
+        let mut final_name = base.clone();
+        let mut n = 2;
+        while self.saved_themes.iter().any(|t| t.name == final_name) {
+            final_name = format!("{} {}", base, n);
+            n += 1;
+        }
+        let saved = SavedTheme {
+            name: final_name.clone(),
+            kind: self.settings.kind,
+            accent: self.settings.accent,
+            density: self.settings.density,
+            background: self.settings.background.clone(),
+            background_opacity: self.settings.background_opacity,
+            image_theme: self.settings.image_theme,
+        };
+        self.saved_themes.push(saved);
+        save_themes(&self.saved_themes);
+        self.theme_name_input.clear();
+        self.status = Some(format!("Tema «{}» guardado.", final_name));
+    }
+
+    fn delete_theme(&mut self, index: usize) {
+        if index < self.saved_themes.len() {
+            let name = self.saved_themes[index].name.clone();
+            self.saved_themes.remove(index);
+            save_themes(&self.saved_themes);
+            self.status = Some(format!("Tema «{}» borrado.", name));
+        }
+    }
+
+    fn apply_saved_theme(&mut self, index: usize) {
+        let Some(saved) = self.saved_themes.get(index).cloned() else {
+            return;
+        };
+        self.settings.kind = saved.kind;
+        self.settings.accent = saved.accent;
+        self.settings.density = saved.density;
+        self.settings.background = saved.background.clone();
+        self.settings.background_opacity = saved.background_opacity;
+        self.settings.image_theme = saved.image_theme;
+        self.bg_input = saved.background.clone().unwrap_or_default();
+        self.refresh_image_palette();
+        self.refresh_theme();
+        self.status = Some(format!("Tema «{}» aplicado.", saved.name));
+    }
+
+    fn import_theme(&mut self, requested_name: &str, path: &str) {
+        let path = path.trim();
+        if path.is_empty() {
+            self.status = Some(String::from("Escribe la ruta de una imagen para importar."));
+            return;
+        }
+        if !std::path::Path::new(path).is_file() {
+            self.status = Some(String::from("No se encontró esa imagen."));
+            return;
+        }
+        let base_name = if requested_name.trim().is_empty() {
+            std::path::Path::new(path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Tema importado")
+                .to_string()
+        } else {
+            requested_name.trim().to_string()
+        };
+        self.settings.background = Some(path.to_string());
+        self.settings.image_theme = true;
+        self.bg_input = path.to_string();
+        self.refresh_image_palette();
+        self.refresh_theme();
+        let mut final_name = base_name.clone();
+        let mut n = 2;
+        while self.saved_themes.iter().any(|t| t.name == final_name) {
+            final_name = format!("{} {}", base_name, n);
+            n += 1;
+        }
+        let saved = SavedTheme {
+            name: final_name.clone(),
+            kind: self.settings.kind,
+            accent: self.settings.accent,
+            density: self.settings.density,
+            background: self.settings.background.clone(),
+            background_opacity: self.settings.background_opacity,
+            image_theme: true,
+        };
+        self.saved_themes.push(saved);
+        save_themes(&self.saved_themes);
+        self.theme_name_input.clear();
+        self.theme_import_input.clear();
+        self.status = Some(format!("Tema «{}» importado y aplicado.", final_name));
     }
 
     /// Recuerda tamaño y posición de la ventana (con un pequeño retardo para
@@ -2137,8 +3515,7 @@ impl App {
             dirs.push(cwd.join("music"));
             dirs.push(cwd);
         }
-        if let Some(home) = std::env::var_os("HOME") {
-            let home = PathBuf::from(home);
+        if let Some(home) = home_dir() {
             dirs.push(home.join("Music"));
             dirs.push(home.join("music"));
         }
@@ -2173,7 +3550,12 @@ impl App {
                 self.st.prev_track();
             }
             Action::Stop => self.st.stop(),
-            Action::Seek(secs) => self.st.seek(secs),
+            Action::Seek(secs) => {
+                self.st.seek(secs);
+                if let Some(mpris) = self.mpris.as_ref() {
+                    mpris.seeked(self.st.elapsed());
+                }
+            }
             Action::ClearQueue => {
                 self.st.stop();
                 self.st.queue.clear();
@@ -2202,8 +3584,12 @@ impl App {
             Action::SearchYt => self.start_search(),
             Action::PlayYt(index) => self.play_yt(index),
             Action::ImportYt => self.start_import(),
+            Action::UpdateYtdlp => self.start_yt_update(),
             Action::ToggleShuffle => self.shuffle = !self.shuffle,
+            Action::SetShuffle(value) => self.shuffle = value,
+            Action::SetLoop(mode) => self.loop_mode = mode,
             Action::CycleLoop => self.loop_mode = self.loop_mode.next(),
+            Action::Quit => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::PlayLibrary(index) => self.play_library_index(index),
             Action::AddToPlaylist(index) => self.add_to_playlist(index),
             Action::CreatePlaylist => self.create_playlist(),
@@ -2220,7 +3606,25 @@ impl App {
                     self.st.start_track(position, 0.0);
                 }
             }
-            Action::SetView(view) => self.view = view,
+            Action::SetView(view) => {
+                if view == View::Home {
+                    self.home_anim_at = Some(Instant::now());
+                }
+                // La selección múltiple solo tiene sentido en las listas de
+                // la biblioteca: al salir de ellas se descarta.
+                if !matches!(
+                    &view,
+                    View::Library
+                        | View::Albums
+                        | View::Artists
+                        | View::Album(_)
+                        | View::Artist(_)
+                ) {
+                    self.selection.clear();
+                    self.selection_anchor = None;
+                }
+                self.view = view;
+            }
             Action::OpenPlaylist(index) => {
                 self.selected_playlist = Some(index);
                 self.view = View::Playlist(index);
@@ -2238,6 +3642,21 @@ impl App {
                 }
             }
             Action::QueueRemove(index) => self.remove_queue_item(index),
+            Action::RemoveFromLibrary(index) => self.remove_from_library(index),
+            Action::RemovePlaylistTrack(playlist, track) => {
+                self.remove_playlist_track(playlist, track)
+            }
+            Action::RemoveAlbum(album) => self.remove_album(&album),
+            Action::SetBackground(path) => self.set_background(path),
+            Action::SetBackgroundOpacity(value) => {
+                self.settings.background_opacity = value.clamp(0.05, 1.0);
+                save_settings(&self.settings);
+            }
+            Action::SetImageTheme(enabled) => self.set_image_theme(enabled),
+            Action::SaveTheme(name) => self.save_theme(&name),
+            Action::DeleteTheme(index) => self.delete_theme(index),
+            Action::ApplyTheme(index) => self.apply_saved_theme(index),
+            Action::ImportTheme { name, path } => self.import_theme(&name, &path),
             Action::PlayCollection(indices) => {
                 if !indices.is_empty() {
                     self.st.queue = indices;
@@ -2245,7 +3664,212 @@ impl App {
                     self.st.start_track(0, 0.0);
                 }
             }
+            Action::ExportM3u(path) => self.export_m3u(&path),
+            Action::ImportM3u(path) => self.import_m3u(&path),
+            Action::SetSleepTimer(minutes) => {
+                self.sleep_at = minutes
+                    .map(|minutes| Instant::now() + Duration::from_secs(minutes as u64 * 60));
+                self.status = Some(match minutes {
+                    Some(minutes) => format!("La música se detendrá en {minutes} min."),
+                    None => String::from("Temporizador desactivado."),
+                });
+            }
+            Action::QueueDragStart(index) => self.queue_drag = Some(index),
+            Action::QueueDragEnd(index) => {
+                if let Some(from) = self.queue_drag.take() {
+                    self.reorder_queue(from, index);
+                }
+            }
+            Action::ToggleSelect(index) => self.toggle_selection(index),
+            Action::SelectRange(indices) => self.set_selection(indices),
+            Action::ClearSelection => {
+                self.selection.clear();
+                self.selection_anchor = None;
+            }
+            Action::PlaySelected => self.play_selection(),
+            Action::AddSelectedToPlaylist => self.add_selection_to_playlist(),
+            Action::RemoveSelected => self.remove_selection(),
         }
+    }
+
+    /// Guarda la cola como lista M3U (con duración y título en #EXTINF).
+    fn export_m3u(&mut self, path: &str) {
+        if self.st.queue.is_empty() {
+            self.status = Some(String::from("La cola está vacía: no hay nada que exportar."));
+            return;
+        }
+        let mut target = if path.trim().is_empty() {
+            data_dir().join("cola.m3u")
+        } else {
+            expand_tilde(path.trim())
+        };
+        if target.extension().is_none() {
+            target.set_extension("m3u");
+        }
+        let (text, count) = m3u_text(&self.st.library, &self.st.queue);
+        if let Some(parent) = target.parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+        }
+        match std::fs::write(&target, text) {
+            Ok(()) => {
+                self.m3u_input = target.to_string_lossy().into_owned();
+                self.status = Some(format!("{count} pistas exportadas a {}", target.display()));
+            }
+            Err(err) => {
+                self.status = Some(format!("No se pudo escribir la lista: {err}"));
+            }
+        }
+    }
+
+    /// Añade a la cola las pistas de una lista M3U (rutas relativas a la lista).
+    fn import_m3u(&mut self, path: &str) {
+        let raw = path.trim();
+        if raw.is_empty() {
+            self.status = Some(String::from(
+                "Escribe la ruta de una lista .m3u para añadirla a la cola.",
+            ));
+            return;
+        }
+        let source = expand_tilde(raw);
+        let text = match std::fs::read_to_string(&source) {
+            Ok(text) => text,
+            Err(err) => {
+                self.status = Some(format!("No se pudo leer la lista: {err}"));
+                return;
+            }
+        };
+        let base = source.parent().map(Path::to_path_buf);
+        let mut added = 0;
+        let mut missing = 0;
+        for track in parse_m3u(&text, base.as_deref()) {
+            let index = match self.st.library.iter().position(|entry| entry.path == track) {
+                Some(index) => Some(index),
+                None => metadata_from_path(&track).map(|entry| {
+                    self.st.library.push(entry);
+                    self.st.library.len() - 1
+                }),
+            };
+            match index {
+                Some(index) => {
+                    if !self.st.queue.contains(&index) {
+                        self.st.queue.push(index);
+                        added += 1;
+                    }
+                }
+                None => missing += 1,
+            }
+        }
+        if added > 0 {
+            save_library(&self.st.library);
+        }
+        self.status = Some(match (added, missing) {
+            (0, 0) => String::from("La lista no tenía pistas nuevas."),
+            (0, missing) => format!("No se pudo leer ninguna de las {missing} pistas de la lista."),
+            (added, 0) => format!("{added} pistas añadidas a la cola."),
+            (added, missing) => {
+                format!("{added} pistas añadidas a la cola ({missing} no encontradas).")
+            }
+        });
+        self.m3u_input = source.to_string_lossy().into_owned();
+    }
+
+    /// Mueve una pista de la cola a otra posición sin cambiar la que suena.
+    fn reorder_queue(&mut self, from: usize, to: usize) {
+        let len = self.st.queue.len();
+        if from >= len || to >= len || from == to {
+            return;
+        }
+        let playing = self.st.queue.get(self.st.queue_position).copied();
+        let item = self.st.queue.remove(from);
+        self.st.queue.insert(to, item);
+        if let Some(lib) = playing {
+            if let Some(position) = self.st.queue.iter().position(|&index| index == lib) {
+                self.st.queue_position = position;
+            }
+        }
+    }
+
+    /// Marca o desmarca una pista (Ctrl+clic).
+    fn toggle_selection(&mut self, index: usize) {
+        if index >= self.st.library.len() {
+            return;
+        }
+        if let Some(position) = self.selection.iter().position(|&value| value == index) {
+            self.selection.remove(position);
+        } else {
+            self.selection.push(index);
+        }
+        self.selection_anchor = Some(index);
+    }
+
+    /// Sustituye la selección por un rango de pistas (Mayús+clic).
+    fn set_selection(&mut self, indices: Vec<usize>) {
+        self.selection = indices
+            .into_iter()
+            .filter(|&index| index < self.st.library.len())
+            .collect();
+        self.selection_anchor = self.selection.last().copied();
+    }
+
+    fn play_selection(&mut self) {
+        if self.selection.is_empty() {
+            return;
+        }
+        let count = self.selection.len();
+        self.st.queue = self.selection.clone();
+        self.st.queue_position = 0;
+        self.st.start_track(0, 0.0);
+        self.status = Some(format!("Reproduciendo {count} pistas seleccionadas."));
+    }
+
+    fn add_selection_to_playlist(&mut self) {
+        let Some(playlist_idx) = self.selected_playlist else {
+            self.status = Some(String::from("Selecciona una playlist en el panel lateral."));
+            return;
+        };
+        let paths: Vec<PathBuf> = self
+            .selection
+            .iter()
+            .filter_map(|&index| self.st.library.get(index).map(|entry| entry.path.clone()))
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        let mut added = 0;
+        if let Some(playlist) = self.playlists.get_mut(playlist_idx) {
+            for path in paths {
+                if !playlist.paths.contains(&path) {
+                    playlist.paths.push(path);
+                    added += 1;
+                }
+            }
+        }
+        if added > 0 {
+            save_playlists(&self.playlists);
+            self.status = Some(format!("{added} pistas añadidas a la playlist."));
+        } else {
+            self.status = Some(String::from("Esas pistas ya estaban en la playlist."));
+        }
+    }
+
+    fn remove_selection(&mut self) {
+        if self.selection.is_empty() {
+            return;
+        }
+        let removed: std::collections::HashSet<PathBuf> = self
+            .selection
+            .iter()
+            .filter_map(|&index| self.st.library.get(index).map(|entry| entry.path.clone()))
+            .collect();
+        self.selection.clear();
+        self.selection_anchor = None;
+        self.drop_tracks(&removed);
+        self.status = Some(format!(
+            "{} pistas quitadas de la biblioteca.",
+            removed.len()
+        ));
     }
 
     /// Intercambia dos pistas de la cola manteniendo sonando la misma.
@@ -2281,11 +3905,157 @@ impl App {
         }
     }
 
-    /// Guarda la cola cuando cambia (retoma la reproducción al reabrir).
+    /// Quita pistas de la biblioteca sin borrar los archivos del disco: la
+    /// cola se rearma por ruta y, si sonaba una de ellas, se detiene.
+    fn drop_tracks(&mut self, removed: &std::collections::HashSet<PathBuf>) {
+        if removed.is_empty() {
+            return;
+        }
+        let old_paths: Vec<PathBuf> = self.st.library.iter().map(|e| e.path.clone()).collect();
+        let playing = self.st.current().map(|e| e.path.clone());
+        let keep: Vec<LibraryEntry> = self
+            .st
+            .library
+            .iter()
+            .filter(|entry| !removed.contains(&entry.path))
+            .cloned()
+            .collect();
+        let index_of: std::collections::HashMap<PathBuf, usize> = keep
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| (entry.path.clone(), index))
+            .collect();
+        let queue: Vec<usize> = self
+            .st
+            .queue
+            .iter()
+            .filter_map(|&old| old_paths.get(old))
+            .filter_map(|path| index_of.get(path).copied())
+            .collect();
+
+        self.st.library = keep;
+        self.st.queue = queue;
+
+        match playing {
+            Some(path) if removed.contains(&path) => {
+                self.st.stop();
+                self.st.queue_position = 0;
+            }
+            Some(path) => {
+                let position = self.st.queue.iter().position(|&index| {
+                    self.st
+                        .library
+                        .get(index)
+                        .map(|entry| entry.path == path)
+                        .unwrap_or(false)
+                });
+                self.st.queue_position = position.unwrap_or(0);
+            }
+            None => self.st.queue_position = 0,
+        }
+        self.st.queue_position = self
+            .st
+            .queue_position
+            .min(self.st.queue.len().saturating_sub(1));
+
+        for path in removed {
+            self.thumbs.remove(path);
+        }
+        save_library(&self.st.library);
+    }
+
+    fn remove_from_library(&mut self, index: usize) {
+        let Some(entry) = self.st.library.get(index) else {
+            return;
+        };
+        let mut removed = std::collections::HashSet::new();
+        removed.insert(entry.path.clone());
+        self.drop_tracks(&removed);
+        self.status = Some(String::from("Canción quitada de la biblioteca."));
+    }
+
+    fn remove_playlist_track(&mut self, playlist: usize, track: usize) {
+        let Some(entry) = self.playlists.get_mut(playlist) else {
+            return;
+        };
+        if track >= entry.paths.len() {
+            return;
+        }
+        entry.paths.remove(track);
+        save_playlists(&self.playlists);
+        self.status = Some(String::from("Pista quitada de la playlist."));
+    }
+
+    fn remove_album(&mut self, album: &str) {
+        let label = |entry: &LibraryEntry| {
+            let value = entry.album.trim();
+            if value.is_empty() {
+                String::from("Sin álbum")
+            } else {
+                value.to_string()
+            }
+        };
+        let removed: std::collections::HashSet<PathBuf> = self
+            .st
+            .library
+            .iter()
+            .filter(|entry| label(entry) == album)
+            .map(|entry| entry.path.clone())
+            .collect();
+        if removed.is_empty() {
+            return;
+        }
+        let count = removed.len();
+        self.drop_tracks(&removed);
+        if self.view == View::Album(album.to_string()) {
+            self.view = View::Albums;
+        }
+        self.status = Some(format!("{count} canciones quitadas de la biblioteca."));
+    }
+
+    /// Aplica o quita la foto de fondo; la textura se recarga en `update`.
+    fn set_background(&mut self, path: Option<String>) {
+        match path {
+            Some(value) if !value.trim().is_empty() => {
+                let path = PathBuf::from(value.trim());
+                if !path.is_file() {
+                    self.status = Some(String::from("No se encontró esa imagen."));
+                    return;
+                }
+                self.settings.background = Some(path.to_string_lossy().into_owned());
+                // Al elegir una foto se toman también sus colores como tema;
+                // se pueden desactivar en Apariencia.
+                self.settings.image_theme = true;
+                self.bg_input = self.settings.background.clone().unwrap_or_default();
+                self.status = Some(String::from("Fondo aplicado y tema con sus colores."));
+            }
+            _ => {
+                self.settings.background = None;
+                self.bg_input.clear();
+                self.status = Some(String::from("Fondo quitado."));
+            }
+        }
+        self.refresh_image_palette();
+        self.refresh_theme();
+    }
+
+    /// Guarda la cola y el punto de escucha cuando cambian (retoma la sesión
+    /// al reabrir). Con audio sonando se limita a una escritura cada 3 s.
     fn persist_queue(&mut self) {
         use std::hash::{Hash, Hasher};
+        let paused = !self.st.playing;
+        let secs = self.st.elapsed().max(0.0);
+        let due = self
+            .queue_saved_at
+            .map(|at| at.elapsed() >= Duration::from_secs(3))
+            .unwrap_or(true)
+            || paused;
+        let bucket = if due { secs.floor() as i64 } else { self.queue_secs };
+
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.st.queue_position.hash(&mut hasher);
+        paused.hash(&mut hasher);
+        bucket.hash(&mut hasher);
         for &index in &self.st.queue {
             if let Some(entry) = self.st.library.get(index) {
                 entry.path.hash(&mut hasher);
@@ -2296,13 +4066,21 @@ impl App {
             return;
         }
         self.queue_sig = signature;
+        self.queue_secs = bucket;
+        self.queue_saved_at = Some(Instant::now());
+
         let paths: Vec<PathBuf> = self
             .st
             .queue
             .iter()
             .filter_map(|&index| self.st.library.get(index).map(|entry| entry.path.clone()))
             .collect();
-        save_queue(&paths, self.st.queue_position);
+        save_queue(&SavedQueue {
+            paths,
+            position: self.st.queue_position,
+            secs,
+            paused,
+        });
     }
 
     /// Registra las teclas multimedia del teclado como atajos globales.
@@ -2363,8 +4141,25 @@ impl App {
     /// Atajos de teclado dentro de la ventana.
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         let typing = ctx.memory(|memory| memory.focused().is_some());
-        let (space, next, prev, louder, quieter, focus) = ctx.input(|input| {
+        let (
+            space,
+            next,
+            prev,
+            louder,
+            quieter,
+            focus,
+            forward,
+            back,
+            jump,
+            shuffle_key,
+            loop_key,
+            theme_key,
+            view_key,
+            escape,
+        ) = ctx.input(|input| {
             let command = input.modifiers.command;
+            let plain = !command && !input.modifiers.alt;
+            let typed = |key: egui::Key| plain && input.key_pressed(key);
             (
                 input.key_pressed(egui::Key::Space),
                 command && input.key_pressed(egui::Key::ArrowRight),
@@ -2372,6 +4167,24 @@ impl App {
                 command && input.key_pressed(egui::Key::ArrowUp),
                 command && input.key_pressed(egui::Key::ArrowDown),
                 command && input.key_pressed(egui::Key::F),
+                plain && input.key_pressed(egui::Key::ArrowRight),
+                plain && input.key_pressed(egui::Key::ArrowLeft),
+                input.modifiers.shift,
+                typed(egui::Key::S),
+                typed(egui::Key::R),
+                typed(egui::Key::T),
+                [
+                    (egui::Key::Num1, View::Home),
+                    (egui::Key::Num2, View::Library),
+                    (egui::Key::Num3, View::Albums),
+                    (egui::Key::Num4, View::Artists),
+                    (egui::Key::Num5, View::Queue),
+                    (egui::Key::Num6, View::History),
+                ]
+                .into_iter()
+                .find(|(key, _)| typed(*key))
+                .map(|(_, view)| view),
+                input.key_pressed(egui::Key::Escape),
             )
         });
 
@@ -2382,6 +4195,21 @@ impl App {
             return;
         }
 
+        if escape && self.eq_window {
+            self.eq_window = false;
+        }
+        if let Some(view) = view_key {
+            self.apply(Action::SetView(view));
+        }
+        if shuffle_key {
+            self.apply(Action::ToggleShuffle);
+        }
+        if loop_key {
+            self.apply(Action::CycleLoop);
+        }
+        if theme_key {
+            self.apply(Action::ToggleTheme);
+        }
         if space {
             self.st.toggle_play();
         }
@@ -2390,6 +4218,14 @@ impl App {
         }
         if prev {
             self.st.prev_track();
+        }
+        if forward {
+            let step = if jump { 30.0 } else { 5.0 };
+            self.apply(Action::Seek(self.st.elapsed() + step));
+        }
+        if back {
+            let step = if jump { 30.0 } else { 5.0 };
+            self.apply(Action::Seek((self.st.elapsed() - step).max(0.0)));
         }
         if louder {
             self.st.set_volume(self.st.volume + 0.05);
@@ -2708,9 +4544,65 @@ impl App {
 
     // -- YouTube Music -----------------------------------------------------
 
+    /// Actualiza (o instala) la copia gestionada de yt-dlp en segundo plano.
+    fn start_yt_update(&mut self) {
+        if self.yt_update_rx.is_some() {
+            return;
+        }
+        self.yt_updating = true;
+        self.status = None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(yt::update());
+            ctx.request_repaint();
+        });
+        self.yt_update_rx = Some(rx);
+    }
+
+    fn poll_yt_update(&mut self) {
+        let Some(rx) = self.yt_update_rx.as_ref() else {
+            return;
+        };
+        let message = match rx.try_recv() {
+            Ok(message) => message,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                self.yt_update_rx = None;
+                self.yt_updating = false;
+                return;
+            }
+        };
+        self.yt_update_rx = None;
+        self.yt_updating = false;
+        match message {
+            Ok(update) => {
+                self.yt_ok = true;
+                self.yt_managed = yt::managed_path().is_file();
+                self.yt_version = Some(update.new.clone());
+                if update.old.as_deref() != Some(update.new.as_str()) {
+                    self.status = Some(match update.old {
+                        Some(old) => format!("yt-dlp actualizado de {old} a {}", update.new),
+                        None => format!("yt-dlp instalado: versión {}", update.new),
+                    });
+                }
+            }
+            Err(err) => {
+                self.yt_ok = yt::installed();
+                self.status = Some(format!("no se pudo actualizar yt-dlp: {err}"));
+            }
+        }
+    }
+
     fn start_search(&mut self) {
         let query = self.search_input.trim().to_string();
         if query.is_empty() || self.searching() {
+            return;
+        }
+        if !self.yt_ok {
+            self.status = Some(String::from(
+                "yt-dlp no está disponible: pulsa «Descargar yt-dlp» en YouTube Music.",
+            ));
             return;
         }
         self.status = None;
@@ -3000,6 +4892,56 @@ impl App {
         }
     }
 
+    /// Publica en MPRIS la pista, el estado y la posición. Solo manda la
+    /// instantánea completa cuando algo cambia; mientras suena, refresca la
+    /// posición cada segundo.
+    fn sync_mpris(&mut self) {
+        let Some(mpris) = self.mpris.as_ref() else {
+            return;
+        };
+        let track = self.st.current().map(|entry| {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            entry.path.hash(&mut hasher);
+            mpris::Track {
+                key: format!("{:016x}", hasher.finish()),
+                title: entry.title.clone(),
+                artist: entry.artist.clone(),
+                album: entry.album.clone(),
+                duration: entry.duration_secs,
+            }
+        });
+        let volume = (self.st.volume.clamp(0.0, 1.0) * 100.0).round() as i32;
+        let key = (
+            track.as_ref().map(|t| t.key.clone()).unwrap_or_default(),
+            self.st.playing,
+            self.shuffle,
+            self.loop_mode.code(),
+            volume,
+        );
+        let now = Instant::now();
+        if self.mpris_key.as_ref() != Some(&key) {
+            self.mpris_key = Some(key);
+            self.mpris_at = Some(now);
+            mpris.state(mpris::Snapshot {
+                track,
+                playing: self.st.playing,
+                position: self.st.elapsed(),
+                volume: self.st.volume,
+                shuffle: self.shuffle,
+                loop_mode: self.loop_mode,
+            });
+        } else if self.st.playing
+            && self
+                .mpris_at
+                .map(|at| at.elapsed() >= Duration::from_millis(900))
+                .unwrap_or(true)
+        {
+            self.mpris_at = Some(now);
+            mpris.position(self.st.elapsed());
+        }
+    }
+
     // -- Portada -----------------------------------------------------------
 
     fn load_cover(&mut self, ctx: &egui::Context) {
@@ -3092,17 +5034,41 @@ impl eframe::App for App {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.apply_style(ctx);
+        self.ensure_background(ctx);
         self.load_cover(ctx);
         self.poll_search();
+        self.poll_yt_update();
         self.poll_download();
         self.poll_import();
         self.poll_presence_status();
         self.poll_repair();
         self.sync_presence();
+        self.sync_mpris();
 
         self.handle_shortcuts(ctx);
+        if let Some(at) = self.sleep_at {
+            if Instant::now() >= at {
+                self.sleep_at = None;
+                if self.st.playing {
+                    self.st.stop();
+                }
+                self.status = Some(String::from("Temporizador: reproducción detenida."));
+            }
+        }
         self.track_window(ctx);
         self.st.tick_fade();
+        // Tiempo escuchado: se acumula al segundo y se guarda cada 15 s.
+        self.st
+            .add_listen(ctx.input(|i| i.stable_dt).min(1.0) as f64);
+        if self.st.playing
+            && self
+                .stats_saved_at
+                .map(|at| at.elapsed() > Duration::from_secs(15))
+                .unwrap_or(true)
+        {
+            self.st.save_stats();
+            self.stats_saved_at = Some(Instant::now());
+        }
         // Al final de una pista: fundido cruzado, repetir, aleatorio o parar.
         self.maybe_crossfade();
         self.handle_track_end();
@@ -3115,6 +5081,7 @@ impl eframe::App for App {
             || self.downloading.is_some()
             || self.import_rx.is_some()
             || self.repair_rx.is_some()
+            || self.sleep_at.is_some()
         {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
@@ -3124,12 +5091,32 @@ impl eframe::App for App {
         for action in actions {
             self.apply(action);
         }
+        if !ctx.input(|i| i.pointer.any_down()) {
+            self.queue_drag = None;
+        }
     }
+}
+
+/// Logo de la interfaz (la misma imagen que el icono), como textura de egui.
+fn load_logo_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let bytes = include_bytes!("../assets/apolo-logo.png");
+    let image = image::load_from_memory(bytes).ok()?;
+    let image = image.resize_to_fill(128, 128, image::imageops::FilterType::Lanczos3);
+    let rgba = image.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    if size[0] == 0 || size[1] == 0 {
+        return None;
+    }
+    Some(ctx.load_texture(
+        "apolo-logo",
+        egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
+        egui::TextureOptions::LINEAR,
+    ))
 }
 
 /// Icono de la ventana, incrustado en el binario.
 fn load_app_icon() -> Option<egui::IconData> {
-    let bytes = include_bytes!("../assets/apolo-icon.jpeg");
+    let bytes = include_bytes!("../assets/apolo-logo.png");
     let image = image::load_from_memory(bytes).ok()?;
     let image = image.resize_to_fill(256, 256, image::imageops::FilterType::Lanczos3);
     let rgba = image.to_rgba8();
@@ -3390,6 +5377,26 @@ fn decode_stereo(path: &Path, skip_secs: f64) -> Option<(Vec<f32>, u32)> {
         .make(&track.codec_params, &Default::default())
         .ok()?;
 
+    // Salta en el contenedor hasta cerca del punto pedido en vez de decodificar
+    // la pista entera desde el principio y tirar las muestras sobrantes. En
+    // pistas largas eso era lo que congelaba la interfaz al mover la barra.
+    let mut start_secs = 0.0_f64;
+    if skip_secs > 0.05 {
+        let time = Time::new(skip_secs as u64, skip_secs.fract());
+        if let Ok(seeked) = probed.format.seek(
+            SeekMode::Accurate,
+            SeekTo::Time {
+                time,
+                track_id: Some(track.id),
+            },
+        ) {
+            if let Some(time_base) = track.codec_params.time_base {
+                let actual = time_base.calc_time(seeked.actual_ts);
+                start_secs = actual.seconds as f64 + actual.frac;
+            }
+        }
+    }
+
     let sample_rate = track.codec_params.sample_rate.unwrap_or(44_100);
     let channels = track
         .codec_params
@@ -3434,7 +5441,11 @@ fn decode_stereo(path: &Path, skip_secs: f64) -> Option<(Vec<f32>, u32)> {
         }
     }
 
-    let skip = ((skip_secs.max(0.0) * sample_rate as f64) as usize).saturating_mul(2);
+    // Si el contenedor se quedó un poco antes del punto exacto, se recortan
+    // las muestras que sobran. Si no se pudo saltar, `start_secs` es 0 y se
+    // descartan todas las anteriores, como antes.
+    let remaining = (skip_secs - start_secs).max(0.0);
+    let skip = ((remaining * sample_rate as f64) as usize).saturating_mul(2);
     if skip >= stereo.len() {
         return None;
     }
@@ -3607,16 +5618,42 @@ fn run_check() -> Result<(), String> {
 
     st.stop();
 
-    // 4. YouTube Music (solo búsqueda; descargar tarda y gasta red).
+    // 3b. yt-dlp: resolución del binario y detección de errores de versión vieja.
+    match yt::version() {
+        Some(version) => {
+            let source = match yt::source() {
+                yt::Source::Managed => "copia gestionada",
+                yt::Source::System => "sistema",
+                yt::Source::Missing => "sin binario",
+            };
+            println!("OK yt-dlp: {version} ({source})");
+        }
+        None => println!("OMITIDO: yt-dlp (no instalado; la app puede descargarlo)"),
+    }
+    if !yt::looks_outdated("ERROR: Sign in to confirm you’re not a bot") {
+        return Err(String::from(
+            "la detección de yt-dlp viejo no reconoce «Sign in to confirm»",
+        ));
+    }
+    if yt::looks_outdated("ERROR: algo que no tiene que ver") {
+        return Err(String::from(
+            "la detección de yt-dlp viejo da falsos positivos",
+        ));
+    }
+    println!("OK yt-dlp: errores de versión vieja detectados");
+
+    // 4. YouTube (solo búsqueda; descargar tarda y gasta red).
     if yt_dlp_available() {
         let results = yt_search("daft punk")?;
         if results.is_empty() {
-            return Err(String::from("la búsqueda en YouTube Music no devolvió resultados"));
+            return Err(String::from("la búsqueda en YouTube no devolvió resultados"));
         }
         println!(
-            "OK YouTube Music: {} resultados (primero: «{}»)",
+            "OK búsqueda en YouTube: {} resultados (primero: «{}» de «{}», {:.0}s)",
             results.len(),
-            results[0].title
+            results[0].title,
+            results[0].channel,
+            results[0].duration_secs
         );
         // Descarga (o reutiliza de caché) la primera pista y la decodifica.
         let started = std::time::Instant::now();
@@ -3628,7 +5665,7 @@ fn run_check() -> Result<(), String> {
             )
         })?;
         println!(
-            "OK YouTube Music: {} → {:.1}s a {rate} Hz, decodificada en {:.1}s",
+            "OK YouTube: {} → {:.1}s a {rate} Hz, decodificada en {:.1}s",
             cached
                 .file_name()
                 .unwrap_or_default()
@@ -3637,7 +5674,7 @@ fn run_check() -> Result<(), String> {
             started.elapsed().as_secs_f64()
         );
     } else {
-        println!("OMITIDO: YouTube Music (yt-dlp no instalado)");
+        println!("OMITIDO: YouTube (yt-dlp no instalado)");
     }
 
     // 5. Playlists: guardar y volver a leer el mismo contenido.
@@ -3667,18 +5704,47 @@ fn run_check() -> Result<(), String> {
     }
     println!("OK playlists: 2 playlists y 3 pistas guardadas y recuperadas");
 
-    // 5b. Cola: guardar posición y pistas, y volver a leerlas.
+    // 5b. Cola: guardar posición, punto de escucha y pausa; volver a leerlos.
     let queue_test = std::env::temp_dir().join("music-player-check-queue.txt");
     let queue_paths = vec![PathBuf::from("/tmp/x.mp3"), PathBuf::from("/tmp/y.mp3")];
-    save_queue_at(&queue_test, &queue_paths, 1);
-    let (loaded_paths, loaded_pos) = load_queue_at(&queue_test);
+    let queue_sample = SavedQueue {
+        paths: queue_paths.clone(),
+        position: 1,
+        secs: 42.5,
+        paused: true,
+    };
+    save_queue_at(&queue_test, &queue_sample);
+    let loaded_queue = load_queue_at(&queue_test);
+    // Un archivo del formato antiguo (solo `pos=` y rutas) sigue funcionando.
+    let legacy_test = std::env::temp_dir().join("music-player-check-queue-old.txt");
+    write_lines(
+        &legacy_test,
+        &[
+            String::from("pos=1"),
+            String::from("/tmp/x.mp3"),
+            String::from("/tmp/y.mp3"),
+        ],
+    );
+    let legacy_queue = load_queue_at(&legacy_test);
     let _ = std::fs::remove_file(&queue_test);
-    if loaded_paths != queue_paths || loaded_pos != 1 {
+    let _ = std::fs::remove_file(&legacy_test);
+    if loaded_queue.paths != queue_paths
+        || loaded_queue.position != 1
+        || (loaded_queue.secs - 42.5).abs() > 0.01
+        || !loaded_queue.paused
+    {
         return Err(String::from(
             "la cola no se guarda y recupera correctamente",
         ));
     }
-    println!("OK cola: 2 pistas y posición 1 guardadas y recuperadas");
+    if legacy_queue.paths != queue_paths
+        || legacy_queue.position != 1
+        || legacy_queue.secs != 0.0
+        || !legacy_queue.paused
+    {
+        return Err(String::from("la cola del formato antiguo no se lee bien"));
+    }
+    println!("OK cola: 2 pistas, posición 1 y segundo 42.5 guardados y recuperados");
 
     // 5c. Ecualizador y fundido: ajustes guardados y filtro que realza.
     let audio_test = std::env::temp_dir().join("music-player-check-audio.txt");
@@ -3703,6 +5769,13 @@ fn run_check() -> Result<(), String> {
         accent: 4,
         density: Density::Wide,
         window: Some((40.0, 60.0, 1024.0, 700.0)),
+        background: Some(String::from("/tmp/music-player-check-bg.png")),
+        background_opacity: 0.6,
+        image_theme: true,
+        home_widgets: HomeWidget::ALL
+            .iter()
+            .map(|widget| (*widget, true, false))
+            .collect(),
     };
     save_settings_at(&settings_test, &appearance);
     let appearance_loaded = load_settings_at(&settings_test);
@@ -3717,6 +5790,199 @@ fn run_check() -> Result<(), String> {
         return Err(String::from("la densidad no cambia el tema"));
     }
     println!("OK apariencia: tema, acento, densidad y ventana guardados y recuperados");
+
+    // 5d. Tema a partir de una foto: la mitad azul, la mitad naranja.
+    let palette_file = std::env::temp_dir().join("music-player-check-palette.png");
+    let mut sample_image = image::RgbImage::new(32, 32);
+    for (x, _y, pixel) in sample_image.enumerate_pixels_mut() {
+        *pixel = if x < 16 {
+            image::Rgb([32, 76, 214])
+        } else {
+            image::Rgb([240, 140, 30])
+        };
+    }
+    image::DynamicImage::ImageRgb8(sample_image)
+        .save(&palette_file)
+        .map_err(|err| format!("no se pudo escribir la imagen de prueba: {err}"))?;
+    let palette = image_palette(&palette_file.to_string_lossy());
+    let _ = std::fs::remove_file(&palette_file);
+    let Some(palette) = palette else {
+        return Err(String::from("no se pudieron sacar colores de la foto"));
+    };
+    if palette.accent.is_none() || palette.secondary.is_none() {
+        return Err(String::from(
+            "la foto de prueba debería dar dos colores de acento",
+        ));
+    }
+    let dark = apply_image_palette(CustomTheme::dark(), Some(palette), ThemeKind::Dark);
+    if dark.accent == CustomTheme::dark().accent
+        || dark.background == CustomTheme::dark().background
+    {
+        return Err(String::from("los colores de la foto no llegan al tema"));
+    }
+    println!("OK tema de foto: acento y fondos sacados de dos colores dominantes");
+
+    // Temas guardados: guardar y recuperar.
+    let themes_test = std::env::temp_dir().join("music-player-check-themes.txt");
+    let saved_list = vec![
+        SavedTheme {
+            name: String::from("Mi tema"),
+            kind: ThemeKind::Sepia,
+            accent: 2,
+            density: Density::Compact,
+            background: Some(String::from("/tmp/foto.png")),
+            background_opacity: 0.4,
+            image_theme: true,
+        },
+        SavedTheme {
+            name: String::from("Otro"),
+            kind: ThemeKind::Dark,
+            accent: 0,
+            density: Density::Wide,
+            background: None,
+            background_opacity: 0.35,
+            image_theme: false,
+        },
+    ];
+    save_themes_at(&themes_test, &saved_list);
+    let loaded_list = load_themes_at(&themes_test);
+    let _ = std::fs::remove_file(&themes_test);
+    if loaded_list != saved_list {
+        return Err(String::from("los temas guardados no se recuperan bien"));
+    }
+    println!("OK temas guardados: guardados y recuperados correctamente");
+
+    // Contadores de escuchas para la pestaña de Inicio.
+    let stats_test = std::env::temp_dir().join("music-player-check-stats.txt");
+    let mut plays = PlayStats::default();
+    plays.counts.insert(String::from("/tmp/uno.mp3"), 3_u64);
+    plays.counts.insert(String::from("/tmp/dos.mp3"), 7_u64);
+    plays.seconds.insert(String::from("/tmp/uno.mp3"), 420_u64);
+    save_plays_at(&stats_test, &plays);
+    let plays_back = load_plays_at(&stats_test);
+    let _ = std::fs::remove_file(&stats_test);
+    if plays_back != plays {
+        return Err(String::from(
+            "los contadores de escuchas no se guardan y recuperan bien",
+        ));
+    }
+    println!("OK escuchas: veces y segundos guardados y recuperados");
+
+    // 5c-ter. Historial: hora y ruta de las últimas reproducciones.
+    let history_test = std::env::temp_dir().join("music-player-check-history.txt");
+    let history = vec![
+        (1_760_000_000_i64, PathBuf::from("/tmp/uno.mp3")),
+        (1_760_000_120_i64, PathBuf::from("/tmp/dos.mp3")),
+    ];
+    save_history_at(&history_test, &history);
+    let history_back = load_history_at(&history_test);
+    let _ = std::fs::remove_file(&history_test);
+    if history_back != history {
+        return Err(String::from(
+            "el historial de reproducciones no se guarda y recupera bien",
+        ));
+    }
+    println!("OK historial: últimas reproducciones guardadas");
+
+    // 5c-bis. Inicio: orden, visibilidad y ancho de los widgets persisten.
+    let home_test = std::env::temp_dir().join("music-player-check-home.txt");
+    let mut home_settings = Settings::default();
+    home_settings.home_widgets = vec![
+        (HomeWidget::Top, true, true),
+        (HomeWidget::Queue, false, false),
+        (HomeWidget::Continue, true, false),
+    ];
+    for widget in HomeWidget::ALL {
+        if !home_settings
+            .home_widgets
+            .iter()
+            .any(|(known, _, _)| *known == widget)
+        {
+            home_settings.home_widgets.push((widget, true, false));
+        }
+    }
+    save_settings_at(&home_test, &home_settings);
+    let home_back = load_settings_at(&home_test);
+    let _ = std::fs::remove_file(&home_test);
+    if home_back.home_widgets != home_settings.home_widgets {
+        return Err(String::from(
+            "el tablero de Inicio no guarda el orden, la visibilidad y el ancho",
+        ));
+    }
+    println!("OK inicio: widgets guardados y recuperados");
+
+    // 5d-bis. Listas M3U: duración/título por pista y rutas relativas.
+    let m3u_entry = LibraryEntry {
+        path: PathBuf::from("/musica/uno.mp3"),
+        title: String::from("Uno"),
+        artist: String::from("Ana"),
+        album: String::new(),
+        duration_secs: 61.6,
+        cover: None,
+        yt_id: None,
+    };
+    let (m3u, count) = m3u_text(std::slice::from_ref(&m3u_entry), &[0]);
+    if count != 1
+        || !m3u.starts_with("#EXTM3U\n#EXTINF:62,Ana - Uno\n/musica/uno.mp3\n")
+    {
+        return Err(String::from(
+            "la exportación M3U no escribe bien la duración y el título",
+        ));
+    }
+    let parsed = parse_m3u(
+        "#EXTM3U\n#EXTINF:62,Ana - Uno\nuno.mp3\n/musica/dos.mp3\n",
+        Some(Path::new("/lista")),
+    );
+    if parsed
+        != vec![
+            PathBuf::from("/lista/uno.mp3"),
+            PathBuf::from("/musica/dos.mp3"),
+        ]
+    {
+        return Err(String::from(
+            "la importación M3U no resuelve las rutas relativas",
+        ));
+    }
+    println!("OK listas M3U: datos por pista y rutas relativas");
+
+    // 5e. Búsqueda global: sin tildes, sin distinguir mayúsculas y con ñ.
+    let search_entry = LibraryEntry {
+        path: PathBuf::from("/tmp/busqueda.mp3"),
+        title: String::from("Canción de la Niña"),
+        artist: String::from("José Ángel"),
+        album: String::from("Año Ñandú"),
+        duration_secs: 1.0,
+        cover: None,
+        yt_id: None,
+    };
+    if !matches_filter(&normalize("cancion"), &search_entry)
+        || !matches_filter(&normalize("JOSÉ"), &search_entry)
+        || !matches_filter(&normalize("nandu"), &search_entry)
+        || !matches_filter("", &search_entry)
+        || matches_filter(&normalize("rock"), &search_entry)
+    {
+        return Err(String::from(
+            "la búsqueda no ignora tildes ni mayúsculas",
+        ));
+    }
+    if normalize("ÁÉÍÓÚ ÜÑ Ç") != "aeiou un c" {
+        return Err(String::from("normalize no quita bien las tildes"));
+    }
+    println!("OK búsqueda: «cancion», «JOSÉ» y «nandu» encuentran «Canción», «José» y «Ñandú»");
+
+    // 5f. MPRIS: anunciarse en el bus de sesión (si lo hay).
+    if !cfg!(unix) {
+        println!("OMITIDO: MPRIS (solo existe en Linux)");
+    } else if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+        println!("OMITIDO: MPRIS (sin bus de sesión)");
+    } else {
+        match mpris::bus_check() {
+            Ok(name) => println!("OK MPRIS: {name} registrado y liberado"),
+            Err(err) => {
+                return Err(format!("no se pudo anunciar APOLO por MPRIS: {err}"))
+            }
+        }
+    }
 
     let rate = 44_100u32;
     let mut filters = [Biquad::identity(); 5];
@@ -3800,8 +6066,8 @@ fn run_discord_test() -> i32 {
                 std::thread::sleep(Duration::from_secs(10));
                 return 0;
             }
-            Ok(PresenceStatus::Error) => {
-                println!("Discord: no se pudo conectar (¿está Discord abierto?)");
+            Ok(PresenceStatus::Error(err)) => {
+                println!("Discord: {err}");
                 return 1;
             }
             Ok(_) => {}
@@ -3815,12 +6081,34 @@ fn run_discord_test() -> i32 {
     }
 }
 
+/// En Windows el .exe es de consola (así `--check` puede imprimir), pero al
+/// abrirlo como aplicación se oculta esa ventana negra.
+#[cfg(windows)]
+fn hide_console_if_gui() {
+    let cli = std::env::args().any(|arg| arg == "--check" || arg == "--discord-test");
+    if cli {
+        return;
+    }
+    use windows_sys::Win32::System::Console::GetConsoleWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+    unsafe {
+        let hwnd = GetConsoleWindow();
+        if !hwnd.is_null() {
+            ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+}
+
 fn main() -> eframe::Result<()> {
+    #[cfg(windows)]
+    hide_console_if_gui();
+
     if std::env::args().any(|arg| arg == "--discord-test") {
         std::process::exit(run_discord_test());
     }
 
     if std::env::args().any(|arg| arg == "--check") {
+        println!("APOLO {APP_VERSION} · {APP_CODENAME}");
         match run_check() {
             Ok(()) => {
                 println!("== TODO OK ==");
@@ -3839,10 +6127,11 @@ fn main() -> eframe::Result<()> {
         .map(|(_, _, width, height)| (width.max(720.0), height.max(520.0)))
         .unwrap_or((980.0, 660.0));
 
+    let app_title = format!("APOLO {APP_VERSION} · {APP_CODENAME}");
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([width, height])
         .with_min_inner_size([720.0, 520.0])
-        .with_title("APOLO")
+        .with_title(&app_title)
         .with_app_id("apolo");
     if let Some((x, y, _, _)) = settings.window {
         viewport = viewport.with_position([x, y]);
@@ -3857,7 +6146,7 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "APOLO",
+        &app_title,
         options,
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
     )
