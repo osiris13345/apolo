@@ -2,6 +2,17 @@
 
 **Versión 1.5.0 «Prometeo»**.
 
+## Enlaces
+
+- **Repositorio**: <https://github.com/osiris13345/apolo>
+- **Web**: <https://osiris13345.github.io/apolo/>
+- **Descargas (release v1.5)**:
+  <https://github.com/osiris13345/apolo/releases/tag/v1.5>
+
+La web detecta tu sistema y ofrece el archivo correcto; la release trae el
+instalador de Windows (recomendado), el portable, el solo-app, el AppImage y
+el tar.gz de Linux.
+
 Reproductor de escritorio en Rust basado en:
 
 - **egui / eframe** — interfaz gráfica inmediata, fácil de restilizar.
@@ -20,9 +31,10 @@ cargo run
 
 ## Windows
 
-La forma recomendada es el instalador
-`dist/APOLO-1.5-windows-x86_64-setup.exe`, para **Windows 10 o posterior de 64
-bits**. Se instala por usuario (no pide administrador), crea el acceso del menú
+La forma recomendada es el instalador de la release v1.5
+(`APOLO-1.5-windows-x86_64-setup.exe`), para **Windows 10 o posterior de 64
+bits**. Descárgalo desde
+<https://github.com/osiris13345/apolo/releases/tag/v1.5> o desde la web. Se instala por usuario (no pide administrador), crea el acceso del menú
 Inicio y permite crear el del escritorio, y trae **yt-dlp**, **ffmpeg** y
 **ffprobe**, así que YouTube Music funciona sin instalar nada más ni tener
 Python. También deja un desinstalador en **Configuración → Aplicaciones**.
