@@ -6,7 +6,7 @@
   <title>APOLO — reproductor de música en Rust</title>
   <meta name="description" content="APOLO es un reproductor de música de escritorio escrito en Rust: rápido, ligero, sin cuentas. Biblioteca local, YouTube Music, listas M3U, ecualizador y Discord Rich Presence.">
   <meta property="og:title" content="APOLO — reproductor de música en Rust">
-  <meta property="og:description" content="Tu música, tus listas y YouTube Music en una sola ventana. Windows y Linux.">
+  <meta property="og:description" content="Tu música, tus listas y YouTube Music en una sola ventana. Windows, Linux y Android.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="APOLO">
   <meta property="og:locale" content="es_ES">
@@ -15,774 +15,441 @@
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Pantalla de inicio de APOLO 1.5 «Prometeo»: biblioteca local, YouTube Music y controles de reproducción">
+  <meta property="og:image:alt" content="APOLO 1.5 «Prometeo», reproductor de música en Rust para Windows, Linux y Android">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@APOLO_Deb">
   <meta name="twitter:creator" content="@APOLO_Deb">
   <meta name="twitter:title" content="APOLO — reproductor de música en Rust">
-  <meta name="twitter:description" content="Tu música, tus listas y YouTube Music en una sola ventana. Windows y Linux.">
+  <meta name="twitter:description" content="Tu música, tus listas y YouTube Music en una sola ventana. Windows, Linux y Android.">
   <meta name="twitter:image" content="https://osiris13345.github.io/apolo/assets/og-apolo.png">
-  <meta name="twitter:image:alt" content="Pantalla de inicio de APOLO 1.5 «Prometeo»: biblioteca local, YouTube Music y controles de reproducción">
-  <meta name="theme-color" content="#08090b">
+  <meta name="twitter:image:alt" content="APOLO 1.5 «Prometeo», reproductor de música en Rust para Windows, Linux y Android">
+  <meta name="theme-color" content="#0a0a13">
   <link rel="canonical" href="https://osiris13345.github.io/apolo/">
-  <link rel="icon" href="assets/apolo-logo.png">
+  <link rel="icon" href="assets/apolo-logo-violeta.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #08090b;
-      --bg-soft: #0c0e11;
-      --surface: #111317;
-      --surface-2: #15181d;
-      --line: rgba(255, 255, 255, .09);
+      --bg: #0a0a13;
+      --bg-2: #0e0e1a;
+      --card: #14141f;
+      --card-2: #191926;
+      --line: rgba(255, 255, 255, .08);
       --line-strong: rgba(255, 255, 255, .16);
-      --text: #eceef1;
-      --muted: #9aa1ab;
-      --muted-2: #6e7681;
-      --accent: #3ddc84;
-      --accent-strong: #22c55e;
-      --accent-soft: rgba(61, 220, 132, .12);
-      --gold: #e3c07a;
-      --radius: 18px;
-      --wrap: 1160px;
-      --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --text: #eceefb;
+      --muted: #9aa0b8;
+      --muted-2: #6f7488;
+      --accent: #8b7dff;
+      --accent-soft: #b3a8ff;
+      --accent-deep: #6a57e0;
+      --accent-ghost: rgba(139, 125, 255, .14);
+      --accent-line: rgba(139, 125, 255, .34);
+      --cyan: #6ee7ff;
+      --radius: 16px;
+      --wrap: 1180px;
+      --font: "Outfit", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
     }
 
     * { box-sizing: border-box; }
-
     [hidden] { display: none !important; }
-
     html { scroll-behavior: smooth; }
 
     body {
       margin: 0;
-      background:
-        radial-gradient(900px 500px at 80% -10%, rgba(61, 220, 132, .10), transparent 60%),
-        radial-gradient(700px 420px at 8% 4%, rgba(227, 192, 122, .07), transparent 62%),
-        var(--bg);
+      background: var(--bg);
       color: var(--text);
       font-family: var(--font);
       font-size: 16px;
       line-height: 1.6;
       -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
     }
 
     img { max-width: 100%; display: block; }
+    a { color: inherit; text-decoration: none; }
+    code { font-family: var(--mono); font-size: .88em; background: rgba(255, 255, 255, .06); padding: 1px 5px; border-radius: 5px; }
+    ::selection { background: rgba(139, 125, 255, .32); }
 
-    a { color: inherit; }
-
-    ::selection { background: rgba(61, 220, 132, .28); }
-
-    .wrap {
-      width: min(var(--wrap), calc(100% - 48px));
-      margin-inline: auto;
-    }
+    .wrap { width: min(var(--wrap), calc(100% - 48px)); margin-inline: auto; }
 
     .skip {
-      position: absolute;
-      left: -999px;
-      top: 8px;
-      background: var(--accent);
-      color: #04140a;
-      padding: 10px 16px;
-      border-radius: 10px;
-      font-weight: 700;
-      z-index: 100;
+      position: absolute; left: -999px; top: 8px; background: var(--accent); color: #08061a;
+      padding: 10px 16px; border-radius: 10px; font-weight: 700; z-index: 100;
     }
     .skip:focus { left: 16px; }
 
-    /* ---------- Header ---------- */
-
+    /* ---------- header ---------- */
     .site-header {
-      position: sticky;
-      top: 0;
-      z-index: 50;
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(10, 10, 19, .84);
+      backdrop-filter: blur(14px) saturate(140%);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
       border-bottom: 1px solid transparent;
-      background: rgba(8, 9, 11, .72);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
     }
-
     .site-header.is-scrolled { border-bottom-color: var(--line); }
 
-    .nav {
-      display: flex;
-      align-items: center;
-      gap: 28px;
-      height: 68px;
+    .nav { display: flex; align-items: center; gap: 28px; height: 66px; }
+    .brand { display: inline-flex; align-items: center; gap: 11px; font-weight: 800; letter-spacing: .02em; }
+    .brand img { width: 32px; height: 32px; border-radius: 9px; box-shadow: 0 0 0 1px rgba(139, 125, 255, .3); }
+    .brand small {
+      font-weight: 500; font-size: .66rem; letter-spacing: .16em; text-transform: uppercase;
+      color: var(--muted); border-left: 1px solid var(--line); padding-left: 11px; margin-left: 2px;
     }
 
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 11px;
-      text-decoration: none;
-      font-weight: 800;
-      letter-spacing: .16em;
-      font-size: 15px;
+    .nav-links { display: flex; gap: 24px; list-style: none; margin: 0 0 0 auto; padding: 0; font-size: .9rem; color: #c5c9de; }
+    .nav-links li { white-space: nowrap; }
+    .nav-links a { position: relative; padding: 6px 0; }
+    .nav-links a::after {
+      content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px;
+      background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform .2s;
     }
+    .nav-links a:hover { color: #fff; }
+    .nav-links a:hover::after { transform: scaleX(1); }
 
-    .brand img {
-      width: 32px;
-      height: 32px;
-      border-radius: 9px;
-      border: 1px solid rgba(227, 192, 122, .35);
-      object-fit: cover;
-    }
-
-    .nav-links {
-      display: flex;
-      gap: 26px;
-      margin-left: auto;
-      font-size: 14px;
-      color: var(--muted);
-    }
-
-    .nav-links a {
-      text-decoration: none;
-      transition: color .15s ease;
-    }
-
-    .nav-links a:hover { color: var(--text); }
-
-    .nav-links a[hidden] { display: none; }
-
-    /* ---------- Buttons ---------- */
-
+    /* ---------- botones ---------- */
     .btn {
-      --btn-bg: var(--surface-2);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 9px;
-      min-height: 48px;
-      padding: 0 22px;
-      border-radius: 12px;
-      border: 1px solid var(--line-strong);
-      background: var(--btn-bg);
-      color: var(--text);
-      font: inherit;
-      font-size: 15px;
-      font-weight: 650;
-      text-decoration: none;
-      cursor: pointer;
-      transition: transform .15s ease, border-color .15s ease, background .15s ease, box-shadow .15s ease;
+      display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+      padding: 12px 24px; border-radius: 999px; font-weight: 600; font-size: .93rem;
+      border: 1px solid transparent; cursor: pointer; white-space: nowrap;
+      transition: transform .16s, background .16s, box-shadow .16s, border-color .16s;
     }
-
-    .btn:hover {
-      transform: translateY(-1px);
-      border-color: rgba(255, 255, 255, .28);
-    }
-
-    .btn:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 3px;
-    }
-
+    .btn svg { width: 17px; height: 17px; }
     .btn-primary {
-      background: linear-gradient(180deg, #4ce895, var(--accent-strong));
-      border-color: transparent;
-      color: #04140a;
-      box-shadow: 0 10px 30px -12px rgba(61, 220, 132, .55);
+      background: linear-gradient(180deg, var(--accent-soft), var(--accent));
+      color: #0b0720; box-shadow: 0 8px 24px -10px rgba(139, 125, 255, .85);
     }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 14px 30px -12px rgba(139, 125, 255, 1); }
+    .btn-ghost { border-color: var(--line-strong); color: #e9ebff; background: rgba(255, 255, 255, .03); }
+    .btn-ghost:hover { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .3); }
+    .btn-small { padding: 9px 16px; font-size: .84rem; }
+    .nav .btn { padding: 9px 18px; font-size: .85rem; }
 
-    .btn-primary:hover {
-      background: linear-gradient(180deg, #5cf2a1, #27cf63);
-      border-color: transparent;
-      box-shadow: 0 14px 34px -12px rgba(61, 220, 132, .7);
+    /* ---------- hero ---------- */
+    .hero { position: relative; isolation: isolate; padding: 104px 0 116px; overflow: hidden; }
+    .hero::before {
+      content: ''; position: absolute; inset: 0; z-index: -2;
+      background-image: url('assets/apolo-hero-violeta.jpg');
+      background-size: cover; background-position: center right; transform: scale(1.04);
+      filter: brightness(1.15) saturate(1.1);
     }
-
-    .btn-ghost { background: rgba(255, 255, 255, .035); }
-
-    .btn-small {
-      min-height: 38px;
-      padding: 0 16px;
-      font-size: 13.5px;
-      border-radius: 10px;
-    }
-
-    .btn[aria-disabled="true"] { opacity: .9; }
-
-    /* ---------- Hero ---------- */
-
-    .hero {
-      display: grid;
-      grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.1fr);
-      align-items: center;
-      gap: 56px;
-      padding: 76px 0 64px;
-    }
-
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      margin: 0 0 22px;
-      padding: 7px 13px 7px 9px;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      background: rgba(255, 255, 255, .03);
-      color: var(--muted);
-      font-size: 12.5px;
-      letter-spacing: .02em;
-    }
-
-    .eyebrow .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 0 4px rgba(61, 220, 132, .12);
-    }
-
-    h1 {
-      margin: 0 0 20px;
-      font-size: clamp(38px, 5.1vw, 62px);
-      line-height: 1.04;
-      letter-spacing: -.035em;
-      font-weight: 780;
-      text-wrap: balance;
-    }
-
-    h1 em {
-      font-style: normal;
-      color: var(--accent);
-    }
-
-    .lede {
-      margin: 0 0 30px;
-      max-width: 34em;
-      color: var(--muted);
-      font-size: 17px;
-      line-height: 1.65;
-    }
-
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      align-items: center;
-    }
-
-    .fineprint {
-      margin: 16px 0 0;
-      color: var(--muted-2);
-      font-size: 13px;
-    }
-
-    .facts {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px 26px;
-      margin: 30px 0 0;
-      padding: 20px 0 0;
-      border-top: 1px solid var(--line);
-      list-style: none;
-      font-size: 13px;
-      color: var(--muted);
-    }
-
-    .facts strong {
-      color: var(--text);
-      font-weight: 650;
-      margin-right: 4px;
-    }
-
-    /* ---------- Screenshot ---------- */
-
-    .shot {
-      position: relative;
-      margin: 0;
-      border: 1px solid var(--line-strong);
-      border-radius: var(--radius);
-      background: #0b0d10;
-      box-shadow:
-        0 40px 90px -40px rgba(0, 0, 0, .9),
-        0 0 0 1px rgba(61, 220, 132, .06),
-        0 0 90px -30px rgba(61, 220, 132, .18);
-      overflow: hidden;
-    }
-
-    .shot::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      background: linear-gradient(120deg, rgba(255, 255, 255, .05), transparent 32%);
-      z-index: 2;
-    }
-
-    .shot-bar {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      height: 38px;
-      padding: 0 14px;
-      border-bottom: 1px solid var(--line);
-      background: rgba(255, 255, 255, .025);
-    }
-
-    .shot-bar span:not(.shot-url) {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, .16);
-    }
-
-    .shot-url {
-      margin-left: 10px;
-      color: var(--muted-2);
-      font-family: var(--mono);
-      font-size: 11px;
-      letter-spacing: .03em;
-    }
-
-    .shot img { width: 100%; height: auto; }
-
-    /* ---------- Sections ---------- */
-
-    section { scroll-margin-top: 90px; }
-
-    .section {
-      padding: 76px 0;
-      border-top: 1px solid var(--line);
-    }
-
-    .section-head {
-      max-width: 660px;
-      margin-bottom: 40px;
-    }
-
-    h2 {
-      margin: 0 0 12px;
-      font-size: clamp(27px, 3.2vw, 38px);
-      line-height: 1.12;
-      letter-spacing: -.025em;
-      font-weight: 730;
-    }
-
-    .section-head p {
-      margin: 0;
-      color: var(--muted);
-      font-size: 16.5px;
-    }
-
-    .kicker {
-      margin: 0 0 12px;
-      color: var(--accent);
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: .14em;
-      text-transform: uppercase;
-    }
-
-    /* ---------- Features ---------- */
-
-    .features {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
-    }
-
-    .feature {
-      padding: 26px 24px;
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, .028), rgba(255, 255, 255, .008));
-      transition: border-color .18s ease, transform .18s ease;
-    }
-
-    .feature:hover {
-      border-color: var(--line-strong);
-      transform: translateY(-2px);
-    }
-
-    .feature .icon {
-      display: grid;
-      place-items: center;
-      width: 40px;
-      height: 40px;
-      margin-bottom: 17px;
-      border-radius: 11px;
-      background: var(--accent-soft);
-      color: var(--accent);
-      border: 1px solid rgba(61, 220, 132, .18);
-    }
-
-    .feature h3 {
-      margin: 0 0 7px;
-      font-size: 16.5px;
-      letter-spacing: -.01em;
-    }
-
-    .feature p {
-      margin: 0;
-      color: var(--muted);
-      font-size: 14.5px;
-      line-height: 1.6;
-    }
-
-    /* ---------- Downloads ---------- */
-
-    .dl-grid {
-      display: grid;
-      grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
-      gap: 18px;
-      align-items: start;
-    }
-
-    .dl-main {
-      padding: 30px;
-      border: 1px solid rgba(61, 220, 132, .22);
-      border-radius: 18px;
+    .hero::after {
+      content: ''; position: absolute; inset: 0; z-index: -1;
       background:
-        radial-gradient(500px 220px at 100% 0%, rgba(61, 220, 132, .12), transparent 70%),
-        var(--surface);
+        radial-gradient(900px 520px at 15% 10%, rgba(139, 125, 255, .24), transparent 72%),
+        linear-gradient(90deg, rgba(10, 10, 19, .96) 0%, rgba(10, 10, 19, .9) 42%, rgba(10, 10, 19, .48) 68%, rgba(10, 10, 19, .1) 100%),
+        linear-gradient(180deg, rgba(10, 10, 19, .25) 0%, rgba(10, 10, 19, .55) 55%, rgba(10, 10, 19, .95) 88%, var(--bg) 100%);
     }
-
-    .dl-top {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 16px;
-      color: var(--muted-2);
-      font-size: 12.5px;
-    }
+    .hero .inner { max-width: 720px; }
 
     .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      border: 1px solid rgba(61, 220, 132, .3);
-      background: var(--accent-soft);
-      color: var(--accent);
-      font-family: var(--mono);
-      font-size: 11.5px;
-      font-weight: 600;
+      display: inline-flex; align-items: center; gap: 9px;
+      padding: 7px 15px 7px 11px; border-radius: 999px;
+      font-size: .78rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+      color: #dcd8ff; background: var(--accent-ghost); border: 1px solid var(--accent-line);
     }
+    .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgba(139, 125, 255, .18); }
 
-    .dl-main h3 {
-      margin: 0 0 8px;
-      font-size: 25px;
-      letter-spacing: -.02em;
+    h1 { font-size: clamp(2.4rem, 5.4vw, 4.35rem); line-height: 1.02; letter-spacing: -.03em; font-weight: 800; margin: 26px 0 20px; }
+    h1 em {
+      font-style: normal;
+      background: linear-gradient(100deg, var(--accent-soft), #c9c2ff 45%, var(--cyan));
+      -webkit-background-clip: text; background-clip: text; color: transparent;
     }
+    .lede { font-size: 1.09rem; line-height: 1.65; color: #c0c4d6; margin: 0 0 34px; max-width: 620px; }
+    .cta { display: flex; flex-wrap: wrap; gap: 13px; align-items: center; }
+    .fineprint { margin: 22px 0 0; font-size: .8rem; color: var(--muted); }
 
-    .dl-main > p {
-      margin: 0 0 20px;
-      color: var(--muted);
-      font-size: 14.5px;
+    /* ---------- secciones ---------- */
+    .section { padding: 82px 0; }
+    .kicker {
+      display: inline-flex; align-items: center; gap: 10px;
+      font-size: .75rem; font-weight: 700; letter-spacing: .22em; text-transform: uppercase;
+      color: var(--accent); margin: 0 0 14px;
     }
+    .kicker::before { content: ''; width: 22px; height: 2px; border-radius: 2px; background: var(--accent); }
+    .section h2 { font-size: clamp(1.7rem, 3vw, 2.5rem); line-height: 1.14; letter-spacing: -.02em; font-weight: 700; margin: 0 0 16px; max-width: 24ch; }
+    .section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; margin-bottom: 38px; }
+    .section-head > p:not(.kicker) { color: var(--muted); margin: 0; max-width: 44ch; line-height: 1.6; }
 
-    .dl-main .btn { width: 100%; }
-
-    .note {
-      margin: 14px 0 0 !important;
-      color: var(--muted-2) !important;
-      font-size: 12.5px !important;
-      line-height: 1.55;
+    /* ---------- descargas ---------- */
+    .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    .card {
+      position: relative; overflow: hidden;
+      background: linear-gradient(180deg, var(--card-2), var(--card));
+      border: 1px solid var(--line); border-radius: var(--radius); padding: 26px 24px 24px;
+      transition: transform .18s, border-color .18s, box-shadow .18s;
     }
-
-    .note code {
-      white-space: nowrap;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--gold);
-      background: rgba(227, 192, 122, .08);
-      border: 1px solid rgba(227, 192, 122, .16);
-      border-radius: 5px;
-      padding: 1px 5px;
+    .card:hover { transform: translateY(-3px); border-color: var(--accent-line); box-shadow: 0 24px 48px -28px rgba(0, 0, 0, .9); }
+    .tag {
+      display: inline-block; font-size: .68rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+      color: var(--accent); background: var(--accent-ghost); border-radius: 6px; padding: 4px 9px; margin-bottom: 16px;
     }
+    .tag.dev { color: #ffcf8a; background: rgba(255, 193, 107, .13); }
+    .alpha-tag {
+      font-size: .62rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+      color: #ffcf8a; background: rgba(255, 193, 107, .14); border-radius: 5px; padding: 3px 7px;
+      margin-left: 6px; vertical-align: middle;
+    }
+    .card.is-dev { border-color: rgba(255, 193, 107, .28); }
+    .card.is-dev .meta { color: #b9a488; }
+    .card h3 { font-size: 1.22rem; margin: 0 0 8px; letter-spacing: -.01em; }
+    .card p { margin: 0 0 22px; color: var(--muted); font-size: .92rem; line-height: 1.55; }
+    .card .meta { font-size: .79rem; color: var(--muted-2); display: flex; gap: 14px; flex-wrap: wrap; margin-top: 16px; }
+    .card .btn { width: 100%; }
 
+    .dl-main {
+      background: linear-gradient(180deg, var(--card-2), var(--card));
+      border: 1px solid var(--line); border-radius: var(--radius); padding: 26px 24px;
+    }
+    .dl-main h3 { margin: 10px 0 8px; font-size: 1.22rem; }
+    .dl-main p { color: var(--muted); font-size: .92rem; margin: 0 0 18px; }
+    .dl-top { display: flex; align-items: center; gap: 12px; font-size: .78rem; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+    .dl-top .pill { letter-spacing: .12em; }
+    .dl-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 18px; margin-top: 18px; align-items: start; }
+    .note { font-size: .8rem; color: var(--muted-2); line-height: 1.6; margin: 14px 0 0; }
     .note a { color: var(--accent); }
 
-    .assets {
-      margin: 0;
-      padding: 0;
-      list-style: none;
-      border: 1px solid var(--line);
-      border-radius: 18px;
-      background: var(--surface);
-      overflow: hidden;
-    }
-
-    .asset {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      padding: 16px 20px;
-      border-bottom: 1px solid var(--line);
-    }
-
-    .asset:last-child { border-bottom: 0; }
-
-    .asset-icon {
-      display: grid;
-      place-items: center;
-      flex: 0 0 auto;
-      width: 36px;
-      height: 36px;
-      border-radius: 9px;
-      background: rgba(255, 255, 255, .04);
-      border: 1px solid var(--line);
-      color: var(--muted);
-    }
-
-    .asset-body { min-width: 0; flex: 1; }
-
-    .asset-name {
-      display: block;
-      font-family: var(--mono);
-      font-size: 12.5px;
-      color: var(--text);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .asset-meta {
-      display: block;
-      margin-top: 2px;
-      color: var(--muted-2);
-      font-size: 12px;
-    }
-
+    .assets { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--card); }
+    .asset { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-bottom: 1px solid var(--line); }
+    .asset:last-child { border-bottom: none; }
+    .asset-icon { color: var(--accent); flex: none; display: flex; }
+    .asset-body { display: grid; min-width: 0; }
+    .asset-name { font-size: .85rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .asset-meta { font-size: .74rem; color: var(--muted-2); }
     .asset-dl {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex: 0 0 auto;
-      min-height: 36px;
-      font-size: 12.5px;
-      font-weight: 650;
-      color: var(--accent);
-      text-decoration: none;
-      padding: 7px 10px;
-      border-radius: 8px;
-      transition: background .15s ease;
+      margin-left: auto; flex: none; font-size: .78rem; font-weight: 600; color: var(--accent);
+      border: 1px solid var(--accent-line); border-radius: 999px; padding: 5px 12px;
     }
+    .asset-dl:hover { background: var(--accent-ghost); }
 
-    .asset-dl:hover { background: var(--accent-soft); }
+    .build { margin-top: 18px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255, 255, 255, .02); }
+    .build summary { cursor: pointer; padding: 14px 18px; font-size: .88rem; font-weight: 600; color: #d7daea; }
+    .build pre { margin: 0; padding: 0 18px 16px; overflow-x: auto; font-size: .8rem; color: var(--muted); font-family: var(--mono); line-height: 1.6; }
 
-    .asset-dl[aria-disabled="true"] {
-      color: var(--muted-2);
-      pointer-events: none;
+    /* ---------- características ---------- */
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .feature {
+      padding: 24px; border-radius: 14px; background: rgba(255, 255, 255, .02);
+      border: 1px solid var(--line); transition: background .18s, border-color .18s, transform .18s;
     }
+    .feature:hover { background: var(--accent-ghost); border-color: var(--accent-line); transform: translateY(-2px); }
+    .feature .ico { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; margin-bottom: 16px; background: var(--accent-ghost); color: var(--accent); }
+    .feature .ico svg { width: 20px; height: 20px; }
+    .feature h3 { margin: 0 0 7px; font-size: 1.04rem; font-weight: 600; }
+    .feature p { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.6; }
 
-    .build {
-      margin-top: 18px;
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      background: var(--bg-soft);
-      padding: 0 20px;
+    /* ---------- destacado ---------- */
+    .featured-big {
+      position: relative; display: grid; grid-template-columns: 1fr 1.05fr;
+      border-radius: 20px; overflow: hidden; border: 1px solid var(--line);
+      background: linear-gradient(120deg, #14122a, #1a1733 55%, #12101f);
+      margin-bottom: 18px;
     }
-
-    .build summary {
-      cursor: pointer;
-      padding: 15px 0;
-      font-size: 13.5px;
-      color: var(--muted);
-      font-weight: 600;
+    .featured-big .art {
+      position: relative; min-height: 300px;
+      background:
+        radial-gradient(320px 220px at 28% 32%, rgba(139, 125, 255, .55), transparent 72%),
+        radial-gradient(260px 260px at 78% 78%, rgba(110, 231, 255, .38), transparent 72%),
+        repeating-linear-gradient(118deg, rgba(255, 255, 255, .055) 0 2px, transparent 2px 15px),
+        #0d0b1a;
     }
-
-    .build pre {
-      margin: 0 0 18px;
-      overflow-x: auto;
-      font-family: var(--mono);
-      font-size: 12.5px;
-      line-height: 1.7;
-      color: #cfd4da;
+    .featured-big .art .badge-big {
+      position: absolute; left: 26px; bottom: 24px; display: flex; align-items: center; gap: 10px;
+      font-size: .74rem; letter-spacing: .16em; text-transform: uppercase; color: #e9e5ff; font-weight: 700;
     }
+    .featured-big .art .badge-big b { font-size: 1.6rem; letter-spacing: -.02em; color: #fff; }
+    .featured-big .body { padding: 34px 34px 30px; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+    .featured-big h3 { margin: 0; font-size: 1.55rem; letter-spacing: -.02em; }
+    .featured-big p { margin: 0; color: #b9bcd6; line-height: 1.62; font-size: .94rem; max-width: 44ch; }
+    .featured-big ul { margin: 4px 0 0; padding-left: 18px; color: #c5c8dd; font-size: .9rem; line-height: 1.7; }
+    .featured-big ul li::marker { color: var(--accent); }
+    .featured-big .row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
 
-    .build code { font-family: inherit; }
+    .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+    .tile { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); transition: transform .18s, border-color .18s; }
+    .tile:hover { transform: translateY(-3px); border-color: var(--accent-line); }
+    .tile .cover { aspect-ratio: 1/1; position: relative; display: grid; place-items: center; padding: 16px; text-align: center; }
+    .tile .cover strong { font-size: 1.9rem; font-weight: 800; letter-spacing: -.04em; color: #fff; line-height: 1.05; text-shadow: 0 6px 24px rgba(0, 0, 0, .55); position: relative; z-index: 1; }
+    .tile .cover small { display: block; font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; color: rgba(255, 255, 255, .82); margin-top: 6px; position: relative; z-index: 1; }
+    .tile .cover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(0, 0, 0, .45)); }
+    .tile .info { padding: 13px 15px 15px; }
+    .tile .info strong { display: block; font-size: .95rem; font-weight: 600; }
+    .tile .info small { color: var(--muted); font-size: .78rem; line-height: 1.4; display: block; margin-top: 3px; }
+    .c1 { background: radial-gradient(circle at 30% 25%, #9a8cff, #2a1e5c 70%); }
+    .c2 { background: radial-gradient(circle at 70% 30%, #6ee7ff, #133048 70%); }
+    .c3 { background: radial-gradient(circle at 40% 70%, #c9c2ff, #2a2450 72%); }
+    .c4 { background: radial-gradient(circle at 60% 60%, #b3a8ff, #241d4a 70%); }
 
-    /* ---------- Open source ---------- */
-
-    .oss {
-      display: grid;
-      grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
-      gap: 18px;
+    /* ---------- comparativa ---------- */
+    .compare { display: grid; grid-template-columns: .85fr 1.15fr; gap: 44px; align-items: start; }
+    .compare .lead { color: #bcc0d3; line-height: 1.68; margin: 0 0 20px; }
+    .compare ul.why { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+    .compare ul.why li { display: flex; gap: 11px; align-items: flex-start; font-size: .93rem; color: #c9ccdd; line-height: 1.5; }
+    .compare ul.why svg { flex: none; width: 18px; height: 18px; color: var(--accent); margin-top: 2px; }
+    table.matrix {
+      width: 100%; border-collapse: separate; border-spacing: 0; font-size: .9rem;
+      background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
     }
+    table.matrix th, table.matrix td { padding: 13px 16px; text-align: left; border-bottom: 1px solid var(--line); }
+    table.matrix thead th { font-size: .72rem; letter-spacing: .13em; text-transform: uppercase; color: var(--muted); font-weight: 700; background: rgba(255, 255, 255, .02); }
+    table.matrix thead th:nth-child(2) { color: var(--accent); }
+    table.matrix tbody tr:last-child td { border-bottom: none; }
+    table.matrix td:nth-child(2), table.matrix th:nth-child(2) { text-align: center; background: rgba(139, 125, 255, .07); color: #e0dcff; }
+    table.matrix td:nth-child(3), table.matrix th:nth-child(3) { text-align: center; color: #7f8494; }
+    .lbl-lg { display: inline; }
+    .lbl-sm { display: none; }
+    .yes { color: var(--accent); font-weight: 700; }
+    .no { color: #6b7080; }
 
-    .oss-card {
-      padding: 28px;
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      background: var(--surface);
+    /* ---------- novedades ---------- */
+    .news { display: grid; gap: 14px; }
+    .release {
+      display: grid; grid-template-columns: 190px 1fr; gap: 26px; padding: 24px;
+      border: 1px solid var(--line); border-radius: 14px; background: rgba(255, 255, 255, .02);
+      transition: border-color .18s, background .18s;
     }
-
-    .oss-card h3 {
-      margin: 0 0 10px;
-      font-size: 18px;
+    .release:hover { border-color: var(--accent-line); background: rgba(139, 125, 255, .05); }
+    .release .ver { display: flex; flex-direction: column; gap: 7px; }
+    .release .ver strong { font-size: 1.15rem; letter-spacing: -.01em; }
+    .release .ver time { font-size: .78rem; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+    .release .badge {
+      align-self: flex-start; font-size: .66rem; font-weight: 700; letter-spacing: .13em; text-transform: uppercase;
+      padding: 3px 8px; border-radius: 5px; color: #0b0720; background: var(--accent);
     }
+    .release .badge.old { color: var(--accent); background: var(--accent-ghost); }
+    .release ul { margin: 0; padding-left: 18px; color: #c5c8dd; font-size: .92rem; line-height: 1.75; }
+    .release ul li::marker { color: var(--accent); }
+    .news .more { font-size: .85rem; color: var(--muted); margin: 6px 0 0; }
+    .news .more a { color: var(--accent); }
 
-    .oss-card p {
-      margin: 0 0 20px;
-      color: var(--muted);
-      font-size: 14.5px;
+    /* ---------- esquema de interfaz ---------- */
+    .mock {
+      border-radius: 18px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .1);
+      background: #0f0f1a; box-shadow: 0 50px 90px -55px #000, 0 0 0 6px rgba(255, 255, 255, .02);
     }
-
-    .oss-links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
+    .mock .bar { display: flex; align-items: center; gap: 10px; padding: 11px 16px; background: #0b0b14; border-bottom: 1px solid var(--line); }
+    .mock .bar .dots { display: flex; gap: 6px; }
+    .mock .bar .dots i { width: 9px; height: 9px; border-radius: 50%; background: #2a2a3c; display: block; }
+    .mock .bar .title { font-size: .78rem; color: #a9adc2; letter-spacing: .06em; }
+    .mock .bar .title b { color: #e9ebfa; font-weight: 600; }
+    .mock .body { display: grid; grid-template-columns: 190px 1fr; }
+    .mock .side { padding: 16px 12px; border-right: 1px solid var(--line); background: #0c0c16; }
+    .mock .side .who { display: flex; align-items: center; gap: 9px; padding: 0 8px 14px; }
+    .mock .side .who img { width: 26px; height: 26px; border-radius: 7px; }
+    .mock .side .who span { font-size: .8rem; color: #cfd2e6; font-weight: 600; }
+    .mock .side a { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 8px; font-size: .82rem; color: #9fa3b8; }
+    .mock .side a.on { background: var(--accent-ghost); color: #e2ddff; }
+    .mock .side a i { width: 13px; height: 13px; border-radius: 3px; background: currentColor; opacity: .5; display: block; }
+    .mock .side .sep { height: 1px; background: var(--line); margin: 12px 8px; }
+    .mock .side .lbl { font-size: .63rem; letter-spacing: .16em; text-transform: uppercase; color: #6b7086; padding: 0 10px 6px; }
+    .mock .main { padding: 18px 20px 22px; display: grid; gap: 13px; min-width: 0; }
+    .mock .cols > * { min-width: 0; }
+    .mock .hero-card {
+      border-radius: 12px; padding: 18px; border: 1px solid var(--accent-line);
+      background: linear-gradient(120deg, rgba(139, 125, 255, .18), rgba(110, 231, 255, .06) 65%, transparent);
+      display: flex; align-items: center; gap: 16px;
     }
+    .mock .cover-ph { width: 64px; height: 64px; border-radius: 9px; flex: none; background: linear-gradient(135deg, #332a58, #1a1730); }
+    .mock .lines { flex: 1; display: grid; gap: 8px; }
+    .mock .ln { height: 9px; border-radius: 5px; background: rgba(255, 255, 255, .11); }
+    .mock .ln.w1 { width: 42%; height: 14px; background: rgba(255, 255, 255, .22); }
+    .mock .ln.w2 { width: 66%; }
+    .mock .ln.w3 { width: 28%; }
+    .mock .pill-row { display: flex; gap: 8px; margin-top: 4px; }
+    .mock .mini { height: 24px; border-radius: 999px; background: var(--accent); width: 96px; opacity: .9; }
+    .mock .mini.ghost { background: rgba(255, 255, 255, .12); width: 78px; }
+    .mock .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+    .mock .panel { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: rgba(255, 255, 255, .02); }
+    .mock .panel .ph-title { font-size: .72rem; letter-spacing: .13em; text-transform: uppercase; color: #8b8fa6; margin-bottom: 12px; }
+    .mock .rowline { display: grid; grid-template-columns: 30px 1fr 44px; gap: 10px; align-items: center; margin-bottom: 10px; }
+    .mock .rowline .thumb { width: 30px; height: 30px; border-radius: 6px; background: linear-gradient(135deg, #2c2748, #17152a); }
+    .mock .rowline .ln { height: 8px; }
+    .mock .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; text-align: center; padding: 6px 0; }
+    .mock .stats b { display: block; font-size: 1.25rem; color: var(--accent); font-weight: 700; }
+    .mock .stats small { font-size: .66rem; letter-spacing: .12em; text-transform: uppercase; color: #7b7f94; }
+    .mock .player { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-top: 1px solid var(--line); background: #0b0b14; }
+    .mock .player .cover-ph { width: 36px; height: 36px; border-radius: 6px; }
+    .mock .player .prog { flex: 1; height: 4px; border-radius: 3px; background: rgba(255, 255, 255, .13); position: relative; }
+    .mock .player .prog::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 38%; border-radius: 3px; background: var(--accent); }
+    .mock .player .ctl { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); flex: none; }
+    .legend { font-size: .82rem; color: var(--muted); margin: 16px 0 0; line-height: 1.6; }
 
-    .repo-stats {
-      display: flex;
-      gap: 26px;
-      margin: 0 0 22px;
-      padding: 0;
-      list-style: none;
+    /* ---------- código / OSS ---------- */
+    .oss { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .oss-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); padding: 26px 24px; }
+    .oss-card h3 { margin: 0 0 14px; font-size: 1.15rem; }
+    .oss-card > p { color: var(--muted); font-size: .92rem; margin: 0 0 16px; }
+    .repo-stats { list-style: none; display: flex; gap: 26px; padding: 0; margin: 0 0 16px; }
+    .repo-stats strong { display: block; font-size: 1.55rem; color: var(--accent); font-weight: 700; line-height: 1.1; }
+    .repo-stats span { font-size: .72rem; letter-spacing: .13em; text-transform: uppercase; color: var(--muted-2); }
+    .oss-links { display: flex; gap: 10px; flex-wrap: wrap; }
+    .stack { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; }
+    .stack li { font-size: .8rem; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); color: #c6c9dc; background: rgba(255, 255, 255, .03); }
+
+    /* ---------- glosario ---------- */
+    .glossary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 0; }
+    .glossary-item { border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; background: rgba(255, 255, 255, .02); }
+    .glossary-item dt { font-weight: 700; margin-bottom: 5px; color: #e6e8f8; }
+    .glossary-item dd { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.6; }
+
+    /* ---------- footer ---------- */
+    .footer { border-top: 1px solid var(--line); padding: 30px 0 44px; color: var(--muted); font-size: .85rem; }
+    .footer .wrap { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+    .footer .brand img { width: 26px; height: 26px; border-radius: 7px; }
+    .footer nav { display: flex; gap: 18px; flex-wrap: wrap; }
+    .footer a:hover { color: var(--accent); }
+
+    @media (max-width: 1000px) {
+      .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .featured-big { grid-template-columns: 1fr; }
+      .featured-big .art { min-height: 190px; }
+      .compare { grid-template-columns: 1fr; gap: 28px; }
+      .dl-grid { grid-template-columns: 1fr; }
+      .oss { grid-template-columns: 1fr; }
+      .mock .side { display: none; }
+      .mock .body { grid-template-columns: 1fr; }
     }
-
-    .repo-stats strong {
-      display: block;
-      font-size: 24px;
-      letter-spacing: -.02em;
-    }
-
-    .repo-stats span {
-      color: var(--muted-2);
-      font-size: 12px;
-    }
-
-    .stack {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    .stack li {
-      padding: 6px 11px;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      background: rgba(255, 255, 255, .025);
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-
-    /* ---------- Glosario ---------- */
-
-    .glossary {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
-      margin: 0;
-    }
-
-    .glossary-item {
-      padding: 20px 22px;
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, .028), rgba(255, 255, 255, .008));
-    }
-
-    .glossary-item dt {
-      margin: 0 0 6px;
-      font-size: 15px;
-      font-weight: 650;
-      color: var(--accent);
-    }
-
-    .glossary-item dd {
-      margin: 0;
-      color: var(--muted);
-      font-size: 14px;
-      line-height: 1.55;
-    }
-
-    @media (max-width: 940px) {
-      .glossary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-
-    @media (max-width: 640px) {
+    @media (max-width: 900px) {
+      .cards, .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .glossary { grid-template-columns: 1fr; }
+      .brand small { display: none; }
+      .nav-links { gap: 12px; font-size: .82rem; }
+      .nav .btn { padding: 8px 14px; }
+      .nav { gap: 18px; }
     }
-
-    /* ---------- Footer ---------- */
-
-    .footer {
-      padding: 34px 0 46px;
-      border-top: 1px solid var(--line);
-      color: var(--muted-2);
-      font-size: 13px;
-    }
-
-    .footer .nav {
-      height: auto;
-      flex-wrap: wrap;
-      gap: 14px;
-    }
-
-    .footer .brand { font-size: 13px; }
-    .footer .brand img { width: 24px; height: 24px; border-radius: 7px; }
-    .footer nav { margin-left: auto; display: flex; gap: 20px; }
-    .footer a { text-decoration: none; }
-    .footer a:hover { color: var(--text); }
-
-    /* ---------- Responsive ---------- */
-
-    @media (max-width: 940px) {
-      .hero { grid-template-columns: 1fr; gap: 40px; padding-top: 48px; }
-      .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .dl-grid, .oss { grid-template-columns: 1fr; }
-    }
-
-    @media (max-width: 640px) {
-      .wrap { width: min(var(--wrap), calc(100% - 32px)); }
-      .nav { gap: 14px; }
+    @media (max-width: 720px) {
       .nav-links { display: none; }
-      .nav .btn { margin-left: auto; min-height: 44px; }
-      .hero { padding: 38px 0 48px; }
-      .features { grid-template-columns: 1fr; }
-      .section { padding: 54px 0; }
-      .facts { gap: 8px 18px; font-size: 12.5px; }
-      .dl-main, .oss-card { padding: 22px; }
-      .footer nav { margin-left: 0; }
-      .footer .nav > span:last-child { flex-basis: 100%; margin-left: 0; }
-      .footer nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
-
-      .asset {
-        align-items: flex-start;
-        gap: 12px;
-        padding: 14px 16px;
+      .hero::before { display: none; }
+      .hero {
+        background:
+          radial-gradient(520px 340px at 78% -5%, rgba(139, 125, 255, .3), transparent 70%),
+          radial-gradient(420px 300px at 0% 25%, rgba(110, 231, 255, .1), transparent 70%);
       }
-
-      .asset-icon { width: 32px; height: 32px; margin-top: 2px; }
-
-      .asset-name {
-        white-space: normal;
-        overflow: visible;
-        text-overflow: clip;
-        overflow-wrap: anywhere;
-        line-height: 1.5;
+      .hero::after {
+        background: linear-gradient(180deg, transparent 0%, rgba(10, 10, 19, .55) 55%, var(--bg) 100%);
       }
-
-      .asset-meta { font-size: 11.5px; }
-
-      .asset-dl {
-        min-height: 44px;
-        min-width: 44px;
-        padding: 0 10px;
-      }
-
-      .build pre {
-        font-size: 11.5px;
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-      }
-
-      .fineprint { text-wrap: pretty; }
     }
-
-    @media (prefers-reduced-motion: reduce) {
-      html { scroll-behavior: auto; }
-      *, *::before, *::after { transition: none !important; }
+    @media (max-width: 620px) {
+      .cards, .grid-3 { grid-template-columns: 1fr; }
+      .hero { padding: 64px 0 76px; }
+      .section { padding: 60px 0; }
+      .release { grid-template-columns: 1fr; gap: 12px; }
+      .mock .cols { grid-template-columns: 1fr; }
+      .section-head { flex-direction: column; align-items: flex-start; gap: 12px; }
+      .brand small { display: none; }
+      .lbl-lg { display: none; }
+      .lbl-sm { display: inline; }
+      .mock .panel .ph-title { letter-spacing: .06em; font-size: .66rem; }
+      table.matrix { table-layout: fixed; }
+      table.matrix th, table.matrix td { padding: 10px 8px; font-size: .82rem; }
+      table.matrix th:first-child, table.matrix td:first-child { width: 46%; }
+      table.matrix th:nth-child(2), table.matrix td:nth-child(2),
+      table.matrix th:nth-child(3), table.matrix td:nth-child(3) { width: 27%; }
+      .footer nav a { padding: 8px 2px; }
+      .asset { padding: 12px 14px; }
+      .asset-dl { padding: 7px 13px; }
     }
   </style>
 </head>
@@ -791,137 +458,84 @@
 
   <header class="site-header" id="site-header">
     <div class="wrap nav">
-      <a class="brand" href="#top" aria-label="APOLO, inicio">
-        <img src="assets/apolo-logo.png" alt="" width="32" height="32">
+      <a class="brand" href="#top">
+        <img src="assets/apolo-logo-violeta.png" alt="" width="32" height="32">
         <span>APOLO</span>
+        <small>1.5 Prometeo</small>
       </a>
-      <nav class="nav-links" aria-label="Principal">
-        <a href="#caracteristicas">Características</a>
-        <a href="#descargas">Descargas</a>
-        <a href="#hecho">Código</a>
-        <a href="https://x.com/APOLO_Deb" target="_blank" rel="noopener me">X ↗</a>
-        <a id="nav-repo" href="#" target="_blank" rel="noopener" hidden>GitHub ↗</a>
-      </nav>
-      <a class="btn btn-small" href="#descargas">Descargar</a>
+      <ul class="nav-links">
+        <li><a href="#descargas">Descargas</a></li>
+        <li><a href="#caracteristicas">Características</a></li>
+        <li><a href="#destacado">Destacado</a></li>
+        <li><a href="#porque">Por qué APOLO</a></li>
+        <li><a href="#novedades">Novedades</a></li>
+      </ul>
+      <a class="btn btn-primary" id="hero-download-link" href="#descargas">Descargar</a>
+      <a id="nav-repo" href="#" target="_blank" rel="noopener" hidden></a>
     </div>
   </header>
 
   <main id="contenido">
-    <section class="hero wrap" id="top">
-      <div class="hero-copy">
-        <p class="eyebrow"><span class="dot" aria-hidden="true"></span>1.5 «Prometeo» · Windows y Linux</p>
+    <section class="hero" id="top">
+      <div class="wrap inner">
+        <span class="pill"><span class="dot"></span>1.5 «Prometeo» · Windows y Linux · Android alpha</span>
         <h1>Tu música suena mejor cuando es <em>tuya</em>.</h1>
         <p class="lede">
-          APOLO es un reproductor de escritorio escrito en Rust: arranca al instante,
-          mueve bibliotecas grandes sin sudar y no te pide ninguna cuenta. Tu música
-          local, tus listas y YouTube Music en una sola ventana.
+          Reproductor de escritorio escrito en Rust: abre tu biblioteca al instante, suena sin
+          depender de la nube y, si te apetece, busca en YouTube Music sin salir de la ventana.
         </p>
-        <div class="actions">
+        <div class="cta">
           <a class="btn btn-primary" id="hero-download" href="#descargas">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>
             <span id="hero-download-label">Descargar para Windows</span>
           </a>
           <a class="btn btn-ghost" id="hero-code" href="#hecho">Ver el código</a>
         </div>
-        <p class="fineprint">Gratis y sin registro · Windows 10+ de 64 bits y Linux x86_64</p>
-
-        <ul class="facts">
-          <li><strong>6,6 MB</strong> el AppImage</li>
-          <li><strong>0</strong> cuentas y telemetría</li>
-          <li><strong>5</strong> temas con acento y densidad</li>
-          <li><strong>MP3</strong>, FLAC, OGG, WAV y AAC</li>
-        </ul>
-      </div>
-
-      <figure class="shot">
-        <div class="shot-bar" aria-hidden="true">
-          <span></span><span></span><span></span>
-          <span class="shot-url">apolo · biblioteca</span>
-        </div>
-        <img src="assets/apolo-ui.png" width="1220" height="724" alt="La biblioteca de APOLO: lista de canciones con portadas, buscador, panel lateral de listas y controles de reproducción abajo">
-      </figure>
-    </section>
-
-    <section class="section" id="caracteristicas">
-      <div class="wrap">
-        <div class="section-head">
-          <p class="kicker">Características</p>
-          <h2>Todo lo que usas, sin la nube de por medio.</h2>
-          <p>Pensado para escuchar lo que ya tienes y para bajar lo que te falta, sin depender de una suscripción.</p>
-        </div>
-
-        <div class="features">
-          <article class="feature">
-            <div class="icon" aria-hidden="true">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11L10 22l9.5-12H13l0-8Z"/></svg>
-            </div>
-            <h3>Rápido de verdad</h3>
-            <p>Rust y egui, sin motor web ni Electron. La ventana responde al momento y las listas largas se mueven fluidas.</p>
-          </article>
-
-          <article class="feature">
-            <div class="icon" aria-hidden="true">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>
-            </div>
-            <h3>Tu biblioteca, ordenada</h3>
-            <p>Portadas, álbumes, artistas y listas. El buscador filtra al instante y no distingue tildes ni mayúsculas.</p>
-          </article>
-
-          <article class="feature">
-            <div class="icon" aria-hidden="true">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="m10 9 5 3-5 3V9Z"/></svg>
-            </div>
-            <h3>YouTube Music dentro</h3>
-            <p>Busca o pega un enlace y APOLO descarga la pista con su carátula usando yt-dlp y ffmpeg.</p>
-          </article>
-
-          <article class="feature">
-            <div class="icon" aria-hidden="true">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="2"/></svg>
-            </div>
-            <h3>Listas que se llevan</h3>
-            <p>Playlists, favoritos, selección múltiple y una cola que se reordena arrastrando. Importa y exporta M3U.</p>
-          </article>
-
-          <article class="feature">
-            <div class="icon" aria-hidden="true">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M9 20V4M14 20v-7M19 20V7"/></svg>
-            </div>
-            <h3>A tu oído</h3>
-            <p>Ecualizador de cinco bandas con preajustes, fundido cruzado, temporizador y atajos que funcionan sin foco.</p>
-          </article>
-
-          <article class="feature">
-            <div class="icon" aria-hidden="true">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12a4 4 0 1 0 8 0 4 4 0 0 0-8 0Z"/><path d="M3 12h2M19 12h2M12 3v2M12 19v2"/></svg>
-            </div>
-            <h3>También en Discord</h3>
-            <p>Rich Presence con la pista y el tiempo transcurrido, y MPRIS en Linux para controlarla desde el escritorio.</p>
-          </article>
-        </div>
+        <p class="fineprint">Gratis y sin registro · Windows 10+ de 64 bits y Linux x86_64 · La versión de Android sigue en desarrollo: si quieres estabilidad, mejor espera a la estable.</p>
       </div>
     </section>
 
     <section class="section" id="descargas">
       <div class="wrap">
         <div class="section-head">
-          <p class="kicker">Descargas</p>
-          <h2>Descárgalo y dale al play.</h2>
-          <p>La versión de Windows trae yt-dlp y ffmpeg incluidos. En Linux basta con el AppImage.</p>
+          <div>
+            <p class="kicker">Descargas</p>
+            <h2>Descárgalo y dale al play.</h2>
+          </div>
+          <p>Tres builds, misma música. La versión de Windows trae yt-dlp y ffmpeg; en Linux basta el AppImage.</p>
         </div>
 
-        <div class="dl-main" style="margin-bottom:18px">
-          <div class="dl-top">
-            <span class="pill">Android</span>
-            <span>1.5.0 · release</span>
-          </div>
-          <h3>APOLO para Android</h3>
-          <p>APK firmado con debug keystore (3.7 MB). Instala el permiso de acceso a todos los archivos en Ajustes para escanear /sdcard/Music.</p>
-          <a class="btn btn-primary" href="assets/apolo-android.apk" download>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
-            <span>Descargar APK (Android)</span>
-          </a>
-          <p class="note">Requiere Android 7.0+ (API 24). Solo reproductor: sin búsqueda web, sin descargas, sin YouTube.</p>
+        <div class="cards">
+          <article class="card">
+            <span class="tag">Escritorio</span>
+            <h3>APOLO para Windows</h3>
+            <p>Instalador con yt-dlp, ffmpeg y ffprobe incluidos. También hay portable y ejecutable suelto.</p>
+            <a class="btn btn-primary" id="dl-primary" href="#descargas">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
+              <span id="dl-primary-label">Elegir descarga</span>
+            </a>
+            <div class="meta"><span>Windows 10+</span><span>x86_64</span></div>
+          </article>
+
+          <article class="card">
+            <span class="tag">Escritorio</span>
+            <h3>APOLO para Linux</h3>
+            <p>AppImage o tar.gz con binario, icono y <code>.desktop</code>. Verificado con <code>--check</code>.</p>
+            <a class="btn btn-primary" href="#asset-list">Ver archivos</a>
+            <div class="meta"><span>Linux</span><span>x86_64</span></div>
+          </article>
+
+          <article class="card is-dev">
+            <span class="tag dev">Móvil · en desarrollo</span>
+            <h3>APOLO para Android <span class="alpha-tag">alpha</span></h3>
+            <p>
+              Primera versión de prueba: escanea tus carpetas y suena, pero aún estamos puliendo
+              el escaneo, la interfaz y los controles táctiles. <strong>Mejor esperar</strong> a la
+              versión estable si quieres un reproductor para el día a día.
+            </p>
+            <a class="btn btn-ghost" href="assets/apolo-android.apk" download>Descargar APK de prueba</a>
+            <div class="meta"><span>Android 7.0+</span><span>API 24 · 3,7 MB</span><span>Alpha, sin soporte</span></div>
+          </article>
         </div>
 
         <div class="dl-grid">
@@ -932,10 +546,6 @@
             </div>
             <h3 id="rel-title">APOLO 1.5 «Prometeo»</h3>
             <p>Reproductor completo, sin registro. Elige tu plataforma y descarga el archivo que corresponde.</p>
-            <a class="btn btn-primary" id="dl-primary" href="#descargas">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
-              <span id="dl-primary-label">Elegir descarga</span>
-            </a>
             <p class="note" id="repo-note">
               Vista de prueba: falta indicar el repositorio en <code>const REPO</code> para que
               las descargas salgan de GitHub Releases.
@@ -945,14 +555,14 @@
               usa <strong>Más información → Ejecutar de todas formas</strong>.
             </p>
           </div>
-
           <ul class="assets" id="asset-list" aria-label="Archivos de la versión"></ul>
         </div>
 
-
         <details class="build">
-          <summary>Versión Android · 1.5.0 «Prometeo»</summary>
-          <pre><code>APK firmado con debug keystore · targetSdk 35 · minSdk 24
+          <summary>Versión Android · 1.5.0 «Prometeo» · en desarrollo (alpha)</summary>
+          <pre><code>ESTADO: alpha / en desarrollo — no la uses como reproductor principal.
+
+APK firmado con debug keystore · targetSdk 35 · minSdk 24
 
 Cambios realizados:
 - Permiso MANAGE_EXTERNAL_STORAGE (READ_MEDIA_AUDIO no dejaba leer /sdcard/Music)
@@ -974,11 +584,281 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
       </div>
     </section>
 
+    <section class="section" id="caracteristicas">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="kicker">Características</p>
+            <h2>Todo lo que usas, sin la nube de por medio.</h2>
+          </div>
+          <p>Lo esencial bien hecho, y las cosas que de verdad echas de menos en otros reproductores.</p>
+        </div>
+        <div class="grid-3">
+          <article class="feature">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg></div>
+            <h3>Rápido de verdad</h3>
+            <p>Arranque y respuesta inmediatos: todo el reproductor es Rust con egui, sin capas de más.</p>
+          </article>
+          <article class="feature">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
+            <h3>Ocho formatos</h3>
+            <p>MP3, OGG, OGA, FLAC, WAV, M4A, AAC y WMA, con carátula y etiquetas leídas del archivo.</p>
+          </article>
+          <article class="feature">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/></svg></div>
+            <h3>YouTube Music dentro</h3>
+            <p>Busca y descarga con yt-dlp sin salir de la ventana; la cola no corta lo que está sonando.</p>
+          </article>
+          <article class="feature">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 17V7m5 10V9m5 8V5m5 12V11"/></svg></div>
+            <h3>A tu oído</h3>
+            <p>Ecualizador, crossfade y velocidad, con temas claro y oscuro de seis acentos.</p>
+          </article>
+          <article class="feature">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12h6"/></svg></div>
+            <h3>Listas que se llevan</h3>
+            <p>Importa y exporta M3U/M3U8, resolviendo rutas relativas desde la carpeta de la lista.</p>
+          </article>
+          <article class="feature">
+            <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 4h8a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z"/><path d="M9 10h6M9 14h4"/></svg></div>
+            <h3>Discord y MPRIS</h3>
+            <p>Estado «escuchando» en Discord y controles del sistema en Linux, sin plugins externos.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="destacado">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="kicker">Destacado</p>
+            <h2>Lo que llegó en la 1.5.</h2>
+          </div>
+          <p>Cuatro cosas concretas de esta versión, tal como están en el registro de cambios.</p>
+        </div>
+
+        <div class="featured-big">
+          <div class="art">
+            <div class="badge-big"><b>1.5</b> Inicio configurable</div>
+          </div>
+          <div class="body">
+            <span class="tag">Lo más grande de la versión</span>
+            <h3>Tu pantalla de inicio, a tu manera</h3>
+            <p>
+              Inicio pasa a ser un tablero de tarjetas: Continuar escuchando, Recién agregadas,
+              Más escuchadas, Tus playlists, Álbumes, Artistas, Estadísticas, Cola actual y
+              Búsqueda rápida de YouTube Music.
+            </p>
+            <ul>
+              <li>Botón «Personalizar»: mostrar u ocultar, reordenar y elegir ancho.</li>
+              <li>Se guarda al instante en <code>settings.txt</code>; las instalaciones viejas lo ignoran sin romperse.</li>
+              <li>En ventanas estrechas el tablero pasa a una sola columna.</li>
+            </ul>
+            <div class="row">
+              <a class="btn btn-primary" href="#descargas">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                Probar la 1.5
+              </a>
+              <a class="btn btn-ghost" href="#novedades">Ver todo el changelog</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="tiles">
+          <article class="tile">
+            <div class="cover c1"><div><strong>7.0+</strong><small>alpha</small></div></div>
+            <div class="info"><strong>APOLO en el móvil</strong><small>En desarrollo (alpha) · APK de prueba de 3,7 MB · API 24</small></div>
+          </article>
+          <article class="tile">
+            <div class="cover c2"><div><strong>500</strong><small>reproducciones</small></div></div>
+            <div class="info"><strong>Historial</strong><small>Se guarda con hora; repetir una pista solo la sube</small></div>
+          </article>
+          <article class="tile">
+            <div class="cover c3"><div><strong>1–6</strong><small>atajos</small></div></div>
+            <div class="info"><strong>Teclado</strong><small>Espacio, Ctrl+←/→, S, R, T y salto de 5 o 30 s</small></div>
+          </article>
+          <article class="tile">
+            <div class="cover c4"><div><strong>90 min</strong><small>temporizador</small></div></div>
+            <div class="info"><strong>Apagado automático</strong><small>De 5 a 90 minutos, con cuenta atrás visible</small></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="porque">
+      <div class="wrap">
+        <div class="compare">
+          <div>
+            <p class="kicker">Por qué APOLO</p>
+            <h2>Tu música, sin pedir permiso a nadie.</h2>
+            <p class="lead">
+              Los reproductores grandes te piden cuenta, te meten anuncios y deciden qué puedes
+              escuchar. APOLO hace lo contrario: abre tus archivos, los tuyos, y no manda nada a ningún sitio.
+            </p>
+            <ul class="why">
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg> Funciona sin cuenta y sin conexión: cero registros.</li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg> Ligero de verdad: un binario en Rust, no un navegador disfrazado.</li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg> Tus listas y ajustes son archivos tuyos, exportables cuando quieras.</li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg> Código abierto con licencia MIT: lo puedes leer, compilar y cambiar.</li>
+            </ul>
+          </div>
+          <div>
+            <table class="matrix">
+              <thead>
+                <tr><th>Capacidad</th><th>APOLO</th><th><span class="lbl-lg">Reproductor típico</span><span class="lbl-sm">Otros</span></th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Reproduce tu biblioteca local</td><td class="yes">✓</td><td>✓</td></tr>
+                <tr><td>Sin cuenta ni inicio de sesión</td><td class="yes">✓</td><td class="no">✗</td></tr>
+                <tr><td>Sin anuncios ni telemetría</td><td class="yes">✓</td><td class="no">✗</td></tr>
+                <tr><td>YouTube Music integrado</td><td class="yes">✓</td><td class="no">✗</td></tr>
+                <tr><td>Escritorio (Android en desarrollo)</td><td class="yes">✓</td><td class="no">✗</td></tr>
+                <tr><td>Discord / MPRIS de serie</td><td class="yes">✓</td><td class="no">Parcial</td></tr>
+                <tr><td>Código abierto (MIT)</td><td class="yes">✓</td><td class="no">✗</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="novedades">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="kicker">Novedades</p>
+            <h2>Qué hay de nuevo.</h2>
+          </div>
+          <p>Tomado del registro de cambios del repositorio, sin letra pequeña.</p>
+        </div>
+        <div class="news">
+          <article class="release">
+            <div class="ver">
+              <span class="badge">Actual</span>
+              <strong>1.5.0 «Prometeo»</strong>
+              <time>2 dic 2026</time>
+            </div>
+            <ul>
+              <li>Android en desarrollo (alpha): ya funciona como reproductor del teléfono escaneando la carpeta de música, pero aún le falta pulido.</li>
+              <li>Inicio configurable con tarjetas que se muestran, ocultan y reordenan, y ajuste de ancho.</li>
+              <li>Historial de las últimas 500 reproducciones y estadísticas con tiempo escuchado.</li>
+              <li>Atajos de teclado, temporizador de apagado y cola que se reordena arrastrando.</li>
+              <li>Selección múltiple en Biblioteca, Álbumes y Artistas; la cola se exporta a <code>.m3u</code>.</li>
+              <li>Iconos redibujados y paquetes renombrados a <code>APOLO-1.5-*</code> (Windows, AppImage, tar.gz).</li>
+            </ul>
+          </article>
+          <article class="release">
+            <div class="ver">
+              <span class="badge old">Anterior</span>
+              <strong>1.0.0</strong>
+              <time>Primera versión publicada</time>
+            </div>
+            <ul>
+              <li>Biblioteca local, playlists y cola de reproducción.</li>
+              <li>YouTube Music con yt-dlp y ffmpeg.</li>
+              <li>Temas con foto, Discord, MPRIS e instalador de Windows.</li>
+            </ul>
+          </article>
+          <p class="more">El detalle completo está en el <a href="https://github.com/osiris13345/apolo/blob/main/reproductor-music/Rust/CHANGELOG.md" target="_blank" rel="noopener">CHANGELOG.md</a> del repositorio.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="interfaz">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="kicker">La interfaz</p>
+            <h2>Cómo está organizada.</h2>
+          </div>
+          <p>Esquema con las secciones reales de la app, no una captura: así se reparte la ventana.</p>
+        </div>
+
+        <div class="mock" role="img" aria-label="Esquema de la ventana de APOLO: barra lateral con Inicio, Biblioteca, Álbumes, Artistas, Cola, Historial y YouTube Music; tarjetas de Inicio y barra de reproducción">
+          <div class="bar">
+            <div class="dots"><i></i><i></i><i></i></div>
+            <span class="title">APOLO <b>1.5.0 · Prometeo</b></span>
+          </div>
+          <div class="body">
+            <nav class="side">
+              <div class="who"><img src="assets/apolo-logo-violeta.png" alt=""><span>APOLO</span></div>
+              <a class="on"><i></i>Inicio</a>
+              <a><i></i>Biblioteca</a>
+              <a><i></i>Álbumes</a>
+              <a><i></i>Artistas</a>
+              <a><i></i>Cola de reproducción</a>
+              <a><i></i>Historial</a>
+              <a><i></i>YouTube Music</a>
+              <div class="sep"></div>
+              <div class="lbl">Playlists</div>
+              <a><i></i>Nueva playlist…</a>
+              <div class="sep"></div>
+              <div class="lbl">Añadir música</div>
+              <a><i></i>Escanear carpetas</a>
+              <a><i></i>Ruta de una carpeta…</a>
+            </nav>
+            <div class="main">
+              <div class="hero-card">
+                <div class="cover-ph"></div>
+                <div class="lines">
+                  <div class="ln w1"></div>
+                  <div class="ln w2"></div>
+                  <div class="ln w3"></div>
+                  <div class="pill-row"><span class="mini"></span><span class="mini ghost"></span></div>
+                </div>
+              </div>
+              <div class="cols">
+                <div class="panel">
+                  <div class="ph-title">Continuar escuchando</div>
+                  <div class="rowline"><span class="thumb"></span><span class="ln"></span><span class="ln"></span></div>
+                  <div class="rowline"><span class="thumb"></span><span class="ln"></span><span class="ln"></span></div>
+                  <div class="rowline"><span class="thumb"></span><span class="ln"></span><span class="ln"></span></div>
+                </div>
+                <div class="panel">
+                  <div class="ph-title">Estadísticas</div>
+                  <div class="stats">
+                    <div><b>—</b><small>canciones</small></div>
+                    <div><b>—</b><small>artistas</small></div>
+                    <div><b>—</b><small>reproducciones</small></div>
+                    <div><b>—</b><small>tiempo</small></div>
+                  </div>
+                </div>
+              </div>
+              <div class="cols">
+                <div class="panel">
+                  <div class="ph-title">Cola actual</div>
+                  <div class="rowline"><span class="thumb"></span><span class="ln"></span><span class="ln"></span></div>
+                  <div class="rowline"><span class="thumb"></span><span class="ln"></span><span class="ln"></span></div>
+                </div>
+                <div class="panel">
+                  <div class="ph-title">Búsqueda rápida · YouTube Music</div>
+                  <div class="rowline"><span class="thumb"></span><span class="ln"></span><span class="ln"></span></div>
+                  <div class="pill-row"><span class="mini"></span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="player">
+            <span class="cover-ph"></span>
+            <span class="ctl"></span>
+            <span class="prog"></span>
+          </div>
+        </div>
+        <p class="legend">
+          Secciones y tarjetas con los nombres que usa la app. Los recuadros grises son huecos de contenido,
+          no canciones reales: aquí no hay capturas de ninguna biblioteca.
+        </p>
+      </div>
+    </section>
+
     <section class="section" id="hecho">
       <div class="wrap">
         <div class="section-head">
-          <p class="kicker">Hecho en abierto</p>
-          <h2>El código está a la vista.</h2>
+          <div>
+            <p class="kicker">Hecho en abierto</p>
+            <h2>El código está a la vista.</h2>
+          </div>
           <p>APOLO se construye en público. Las versiones salen del repositorio y cada descarga apunta a la última release.</p>
         </div>
 
@@ -1014,38 +894,40 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
         </div>
       </div>
     </section>
+
+    <section class="section" id="glosario">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="kicker">Glosario</p>
+            <h2>Qué es cada cosa del reproductor.</h2>
+          </div>
+          <p>Términos que aparecen en APOLO y en cualquier reproductor de música, explicados sin tecnicismos.</p>
+        </div>
+
+        <dl class="glossary">
+          <div class="glossary-item"><dt>Biblioteca</dt><dd>Todas las canciones que APOLO encuentra en tus carpetas. Es la base: desde aquí añades a la cola o a listas.</dd></div>
+          <div class="glossary-item"><dt>Cola</dt><dd>El orden en que se van a reproducir las pistas. Puedes reordenarla arrastrando.</dd></div>
+          <div class="glossary-item"><dt>Aleatorio (shuffle)</dt><dd>Reproduce las pistas en orden desordenado, sin repetir hasta que todas suenen una vez.</dd></div>
+          <div class="glossary-item"><dt>Repetir (repeat)</dt><dd>Vuelve a sonar la pista actual (uno) o toda la cola (todos) al terminar.</dd></div>
+          <div class="glossary-item"><dt>Ecualizador</dt><dd>Ajusta graves, medios y agudos. Incluye preajustes (rock, pop, clásico…) y control manual.</dd></div>
+          <div class="glossary-item"><dt>Volumen</dt><dd>Nivel de sonido general. En el móvil también responde a los botones del teléfono.</dd></div>
+          <div class="glossary-item"><dt>Portada</dt><dd>Imagen del álbum incrustada en el archivo o descargada de YouTube. Si no hay, APOLO genera una con las iniciales.</dd></div>
+          <div class="glossary-item"><dt>Búsqueda</dt><dd>Filtra al instante por título, artista o álbum, sin distinguir tildes ni mayúsculas.</dd></div>
+          <div class="glossary-item"><dt>Historial</dt><dd>Las últimas pistas que escuchaste, para volver a ellas rápido.</dd></div>
+          <div class="glossary-item"><dt>Lista de reproducción (playlist)</dt><dd>Una colección que tú creas y ordenas a mano. Se importa y exporta en formato M3U.</dd></div>
+          <div class="glossary-item"><dt>Fade (fundido)</dt><dd>Subida o bajada gradual del volumen al cambiar de pista, para que no haya cortes bruscos.</dd></div>
+          <div class="glossary-item"><dt>Metadatos</dt><dd>Título, artista, álbum y duración guardados dentro del archivo de audio.</dd></div>
+          <div class="glossary-item"><dt>Formatos</dt><dd>MP3, FLAC, OGG, WAV, AAC y M4A. APOLO los decodifica sin convertirlos antes.</dd></div>
+        </dl>
+      </div>
+    </section>
   </main>
 
-  <section class="section" id="glosario">
-    <div class="wrap">
-      <div class="section-head">
-        <p class="kicker">Glosario</p>
-        <h2>Qué es cada cosa del reproductor.</h2>
-        <p>Términos que aparecen en APOLO y en cualquier reproductor de música, explicados sin tecnicismos.</p>
-      </div>
-
-      <dl class="glossary">
-        <div class="glossary-item"><dt>Biblioteca</dt><dd>Todas las canciones que APOLO encuentra en tus carpetas. Es la base: desde aquí añades a la cola o a listas.</dd></div>
-        <div class="glossary-item"><dt>Cola</dt><dd>El orden en que se van a reproducir las pistas. Puedes reordenarla arrastrando.</dd></div>
-        <div class="glossary-item"><dt>Aleatorio (shuffle)</dt><dd>Reproduce las pistas en orden desordenado, sin repetir hasta que todas suenen una vez.</dd></div>
-        <div class="glossary-item"><dt>Repetir (repeat)</dt><dd>Vuelve a sonar la pista actual (uno) o toda la cola (todos) al terminar.</dd></div>
-        <div class="glossary-item"><dt>Ecualizador</dt><dd>Ajusta graves, medios y agudos. Incluye preajustes (rock, pop, clásico…) y control manual.</dd></div>
-        <div class="glossary-item"><dt>Volumen</dt><dd>Nivel de sonido general. En el móvil también responde a los botones del teléfono.</dd></div>
-        <div class="glossary-item"><dt>Portada</dt><dd>Imagen del álbum incrustada en el archivo o descargada de YouTube. Si no hay, APOLO genera una con las iniciales.</dd></div>
-        <div class="glossary-item"><dt>Búsqueda</dt><dd>Filtra al instante por título, artista o álbum, sin distinguir tildes ni mayúsculas.</dd></div>
-        <div class="glossary-item"><dt>Historial</dt><dd>Las últimas pistas que escuchaste, para volver a ellas rápido.</dd></div>
-        <div class="glossary-item"><dt>Lista de reproducción (playlist)</dt><dd>Una colección que tú creas y ordenas a mano. Se importa y exporta en formato M3U.</dd></div>
-        <div class="glossary-item"><dt>Fade (fundido)</dt><dd>Subida o bajada gradual del volumen al cambiar de pista, para que no haya cortes bruscos.</dd></div>
-        <div class="glossary-item"><dt>Metadatos</dt><dd>Título, artista, álbum y duración guardados dentro del archivo de audio.</dd></div>
-        <div class="glossary-item"><dt>Formatos</dt><dd>MP3, FLAC, OGG, WAV, AAC y M4A. APOLO los decodifica sin convertirlos antes.</dd></div>
-      </dl>
-    </div>
-  </section>
-
   <footer class="footer">
-    <div class="wrap nav">
+    <div class="wrap">
       <a class="brand" href="#top">
-        <img src="assets/apolo-logo.png" alt="" width="24" height="24">
+        <img src="assets/apolo-logo-violeta.png" alt="" width="26" height="26">
         <span>APOLO</span>
       </a>
       <nav aria-label="Pie">
@@ -1158,7 +1040,6 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
         meta.textContent = `${platformName(asset.platform)} · ${asset.label}${asset.size ? ` · ${asset.size}` : ""}${downloads}`;
 
         body.append(name, meta);
-
         item.append(icon, body);
 
         if (asset.url) {
@@ -1267,7 +1148,6 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
     if (REPO) {
       loadRepo();
     } else {
-      // Sin repositorio configurado, el botón principal lleva a la lista local.
       $("#dl-primary").href = "#asset-list";
       $("#dl-primary-label").textContent = OS === "linux" ? "Ver archivos para Linux" : "Ver archivos para Windows";
     }
