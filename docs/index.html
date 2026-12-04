@@ -1074,7 +1074,8 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
         { name: "APOLO-1.5-windows-x86_64-solo-app.zip", size: "3,9 MB", label: "Solo la app (sin ffmpeg)", platform: "windows" },
         { name: "APOLO-1.5-x86_64.AppImage", size: "6,6 MB", label: "AppImage para Linux", platform: "linux" },
         { name: "APOLO-1.5-linux-x86_64.tar.gz", size: "6,1 MB", label: "Binario, icono y .desktop", platform: "linux" },
-        { name: "APOLO-1.5-x86_64.exe", size: "7,9 MB", label: "Ejecutable suelto de Windows", platform: "windows" }
+        { name: "APOLO-1.5-x86_64.exe", size: "7,9 MB", label: "Ejecutable suelto de Windows", platform: "windows" },
+        { name: "apolo-android.apk", size: "3,7 MB", label: "APK para Android", platform: "android", url: "assets/apolo-android.apk" }
       ]
     };
 
@@ -1092,7 +1093,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
     const OS = detectOS();
 
     function platformName(platform) {
-      return { windows: "Windows", linux: "Linux", mac: "macOS" }[platform] || "Otro";
+      return { windows: "Windows", linux: "Linux", mac: "macOS", android: "Android" }[platform] || "Otro";
     }
 
     function prettySize(bytes) {
@@ -1102,6 +1103,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
     }
 
     function labelFor(name) {
+      if (/\.apk$/i.test(name)) return "APK para Android";
       if (/setup\.exe$/i.test(name)) return "Instalador · recomendado";
       if (/portable\.zip$/i.test(name)) return "Portable, sin instalar";
       if (/solo-app\.zip$/i.test(name)) return "Solo la app (sin ffmpeg)";
@@ -1112,6 +1114,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
     }
 
     function platformFor(name) {
+      if (/\.apk$/i.test(name)) return "android";
       if (/\.AppImage$|\.tar\.gz$/i.test(name)) return "linux";
       return "windows";
     }
