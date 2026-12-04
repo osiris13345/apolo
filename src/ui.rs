@@ -4,12 +4,105 @@
 
 use super::{
     fmt_time, matches_filter, normalize, paint_icon, save_audio_settings, Action, App, Confirm,
-    CustomTheme, Density, Icon, PresenceStatus, ThemeKind, View, ACCENTS, EQ_LABELS, hsv_color,
-    image_palette, HomeWidget, APP_CODENAME, APP_VERSION,
+    CustomTheme, Density, Icon, PresenceStatus, ThemeKind, View, ACCENTS, EQ_LABELS,
+    hsv_color, image_palette, HomeWidget, APP_CODENAME, APP_VERSION,
 };
 use egui::{Align, Align2, Color32, FontId, Rect, RichText, Sense, Vec2};
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+mod mobile;
+
+/// Por debajo de este ancho lógico la ventana es un móvil y se usa una sola
+/// columna con barra inferior.
+const MOBILE_MAX_WIDTH: f32 = 700.0;
+
+/// Chips de tema: los comparten la ventana de apariencia y los ajustes del móvil.
+fn theme_chips(
+    ui: &mut egui::Ui,
+    theme: &CustomTheme,
+    current: ThemeKind,
+    actions: &mut Vec<Action>,
+) {
+    ui.horizontal_wrapped(|ui| {
+        for kind in ThemeKind::ALL {
+            if appearance_chip(ui, kind.label(), current == kind, theme.accent, theme).clicked() {
+                actions.push(Action::SetThemeKind(kind));
+            }
+        }
+    });
+}
+
+/// Chips de densidad (Compacto / Normal / Amplio).
+fn density_chips(
+    ui: &mut egui::Ui,
+    theme: &CustomTheme,
+    current: Density,
+    actions: &mut Vec<Action>,
+) {
+    ui.horizontal(|ui| {
+        for density in Density::ALL {
+            if appearance_chip(ui, density.label(), current == density, theme.accent, theme)
+                .clicked()
+            {
+                actions.push(Action::SetDensity(density));
+            }
+        }
+    });
+}
+
+/// Paleta de acentos: la usan la ventana de apariencia y los ajustes del móvil.
+fn accent_swatches(
+    ui: &mut egui::Ui,
+    theme: &CustomTheme,
+    current: usize,
+    actions: &mut Vec<Action>,
+) {
+    ui.horizontal_wrapped(|ui| {
+        for (index, palette) in ACCENTS.iter().enumerate() {
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+            let painter = ui.painter();
+            let accent = Color32::from_rgb(palette.accent.0, palette.accent.1, palette.accent.2);
+            let secondary =
+                Color32::from_rgb(palette.secondary.0, palette.secondary.1, palette.secondary.2);
+            painter.circle_filled(rect.center(), 11.5, accent);
+            painter.circle_filled(rect.center(), 5.0, secondary);
+            if current == index {
+                painter.circle_stroke(
+                    rect.center(),
+                    14.0,
+                    egui::Stroke::new(1.6_f32, theme.text),
+                );
+            }
+            if response.on_hover_text(palette.name).clicked() {
+                actions.push(Action::SetAccent(index));
+            }
+        }
+    });
+}
+
+/// Márgenes del sistema (barra de estado y de gestos) en puntos lógicos. Android
+/// 15 dibuja a pantalla completa, así que la app deja libre esa franja.
+fn safe_insets(ctx: &egui::Context) -> (f32, f32) {
+    #[cfg(target_os = "android")]
+    {
+        match super::android_insets::insets() {
+            Some((top, bottom)) => {
+                let ppp = ctx.pixels_per_point().max(1.0);
+                (top as f32 / ppp, bottom as f32 / ppp)
+            }
+            None => {
+                ctx.request_repaint();
+                (0.0, 0.0)
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = ctx;
+        (0.0, 0.0)
+    }
+}
 
 /// Rótulo pequeño de sección de la ventana de apariencia.
 fn appearance_label(ui: &mut egui::Ui, text: &str, theme: &CustomTheme) {
@@ -803,7 +896,24 @@ fn mini_equalizer(painter: &egui::Painter, rect: Rect, color: Color32, time: f32
 impl App {
     pub(crate) fn ui_shell(&mut self, ctx: &egui::Context) -> Vec<Action> {
         let mut actions = Vec::new();
+        // En Android hace falta acceso a los archivos del teléfono; en cuanto se
+        // concede se escanea sola la primera vez.
+        #[cfg(target_os = "android")]
+        if crate::android_storage::concedido()
+            && crate::android_storage::pedir_escaneo_inicial()
+        {
+            actions.push(Action::ScanDefault);
+        }
+        // Botón atrás de Android: vuelve a la raíz de la pestaña.
+        if ctx.content_rect().width() < MOBILE_MAX_WIDTH
+            && ctx.input(|i| i.key_pressed(egui::Key::BrowserBack))
+        {
+            self.go_back();
+        }
         self.ensure_thumbs(ctx);
+        if self.ui_mobile(ctx, &mut actions) {
+            return actions;
+        }
         self.ui_top_bar(ctx, &mut actions);
         // La barra de reproducción va antes que el panel lateral para ocupar
         // todo el ancho de la ventana, como en el diseño de referencia.
@@ -827,7 +937,15 @@ impl App {
             .map(|entry| (entry.path.clone(), entry.cover.clone().unwrap_or_default()))
             .collect();
 
-        for (path, bytes) in pending {
+        // Decodificar portadas cuesta: se hacen unas pocas por fotograma para
+        // no congelar la interfaz (con 156 pistas en el móvil tardaba tanto que
+        // Android mostraba «no responde»).
+        const POR_FOTOGRAMA: usize = 4;
+        if pending.len() > POR_FOTOGRAMA {
+            ctx.request_repaint();
+        }
+
+        for (path, bytes) in pending.into_iter().take(POR_FOTOGRAMA) {
             let texture = image::load_from_memory(&bytes).ok().and_then(|image| {
                 let thumb = image.resize_to_fill(64, 64, image::imageops::FilterType::Triangle);
                 let rgba = thumb.to_rgba8();
@@ -1028,6 +1146,10 @@ impl App {
                             (View::YouTube, Icon::YouTube, "YouTube Music"),
                         ];
                         for (view, icon, label) in views {
+                            // YouTube Music no existe en móvil: necesita yt-dlp.
+                            if view == View::YouTube && !super::yt::AVAILABLE {
+                                continue;
+                            }
                             if nav_row(ui, icon, label, self.view == view, &self.theme).clicked() {
                                 actions.push(Action::SetView(view));
                             }
@@ -1224,12 +1346,13 @@ impl App {
                                     .color(self.theme.text_secondary),
                                 );
                             });
-                        } else if ui
-                            .add_enabled(
-                                self.yt_ok,
-                                egui::Button::new("Reparar títulos de YouTube"),
-                            )
-                            .clicked()
+                        } else if super::yt::AVAILABLE
+                            && ui
+                                .add_enabled(
+                                    self.yt_ok,
+                                    egui::Button::new("Reparar títulos de YouTube"),
+                                )
+                                .clicked()
                         {
                             actions.push(Action::RepairYtTitles);
                         }
@@ -1559,8 +1682,22 @@ impl App {
 
     // -- Contenido -----------------------------------------------------------
 
+    /// Tema, acento y densidad. Lo comparten la ventana de apariencia del
+    /// escritorio y la pantalla de ajustes del móvil.
+    fn ui_appearance_controls(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        appearance_label(ui, "TEMA", &self.theme);
+        theme_chips(ui, &self.theme, self.settings.kind, actions);
+
+        ui.add_space(10.0);
+        appearance_label(ui, "COLOR DE ACENTO", &self.theme);
+        accent_swatches(ui, &self.theme, self.settings.accent, actions);
+
+        ui.add_space(10.0);
+        appearance_label(ui, "DENSIDAD", &self.theme);
+        density_chips(ui, &self.theme, self.settings.density, actions);
+    }
+
     fn ui_content(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
-        let view = self.view.clone();
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -1575,19 +1712,26 @@ impl App {
                     .scroll_bar_visibility(
                         egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
                     )
-                    .show(ui, |ui| match &view {
-                        View::Home => self.ui_home(ui, actions),
-                        View::Library => self.ui_library(ui, actions),
-                        View::Albums => self.ui_albums(ui, actions),
-                        View::Artists => self.ui_artists(ui, actions),
-                        View::Album(album) => self.ui_album_detail(ui, album, actions),
-                        View::Artist(artist) => self.ui_artist_detail(ui, artist, actions),
-                        View::Queue => self.ui_queue(ui, actions),
-                        View::YouTube => self.ui_youtube(ui, actions),
-                        View::Playlist(index) => self.ui_playlist(ui, *index, actions),
-                        View::History => self.ui_history(ui, actions),
-                    });
+                    .show(ui, |ui| self.ui_view(ui, actions));
             });
+    }
+
+    /// Vista del panel central: todo lo que no es la estructura de la ventana
+    /// (barra superior, lateral, reproductor y barra inferior del móvil).
+    fn ui_view(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        let view = self.view.clone();
+        match &view {
+            View::Home => self.ui_home(ui, actions),
+            View::Library => self.ui_library(ui, actions),
+            View::Albums => self.ui_albums(ui, actions),
+            View::Artists => self.ui_artists(ui, actions),
+            View::Album(album) => self.ui_album_detail(ui, album, actions),
+            View::Artist(artist) => self.ui_artist_detail(ui, artist, actions),
+            View::Queue => self.ui_queue(ui, actions),
+            View::YouTube => self.ui_youtube(ui, actions),
+            View::Playlist(index) => self.ui_playlist(ui, *index, actions),
+            View::History => self.ui_history(ui, actions),
+        }
     }
 
     /// Cabecera con portada grande, título y acciones.
@@ -1606,10 +1750,18 @@ impl App {
         F: Fn() -> Action,
     {
         let width = ui.available_width();
-        let cover_size = self.theme.cover_size;
+        // En una columna estrecha la portada se encoge: el texto y los botones
+        // necesitan el ancho que se lleva.
+        let cover_size = if width < MOBILE_MAX_WIDTH {
+            (width * 0.34).clamp(84.0, 150.0)
+        } else {
+            self.theme.cover_size
+        };
         let light = self.settings.kind.is_light();
-        let (rect, _) =
-            ui.allocate_exact_size(Vec2::new(width, cover_size + 64.0), Sense::hover());
+        // En el móvil los botones se envuelven en dos filas: la tarjeta crece
+        // para que no queden colgando fuera del borde.
+        let extra = if width < MOBILE_MAX_WIDTH { 118.0 } else { 64.0 };
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, cover_size + extra), Sense::hover());
         // En temas claros, el acento se aclara hacia blanco: oscurecerlo deja
         // un degradado grisáceo que rompe con el resto de la paleta.
         let glow = if light {
@@ -1701,7 +1853,7 @@ impl App {
                         );
                     }
                     ui.add_space(12.0);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         ui.add_enabled_ui(enabled, |ui| {
                             if hero_pill(
@@ -2484,7 +2636,7 @@ impl App {
                     }
                 }
             }
-            HomeWidget::Search => {
+            HomeWidget::Search if super::yt::AVAILABLE => {
                 ui.label(
                     RichText::new("Busca en YouTube Music sin salir de Inicio.")
                         .size(9.0)
@@ -2513,6 +2665,8 @@ impl App {
                     actions.push(Action::SearchYt);
                 }
             }
+            // Sin YouTube Music en móvil, la tarjeta de búsqueda no se dibuja.
+            HomeWidget::Search => {}
         }
     }
 
@@ -2766,37 +2920,8 @@ impl App {
     }
 
     fn ui_queue(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
-        let mut rows = Vec::new();
-        let mut total = 0.0;
-        let needle = self.search_needle();
-        for (position, &lib_idx) in self.st.queue.clone().iter().enumerate() {
-            if let Some(entry) = self.st.library.get(lib_idx) {
-                if !matches_filter(&needle, entry) {
-                    continue;
-                }
-                total += entry.duration_secs;
-                rows.push(TrackRow {
-                    title: entry.title.clone(),
-                    artist: if entry.artist.is_empty() {
-                        String::from("Desconocido")
-                    } else {
-                        entry.artist.clone()
-                    },
-                    album: entry.album.clone(),
-                    secs: entry.duration_secs,
-                    thumb: self
-                        .thumbs
-                        .get(&entry.path)
-                        .and_then(|t| t.as_ref())
-                        .map(|t| t.id()),
-                    seed: path_seed(&entry.path),
-                    lib_idx: Some(lib_idx),
-                    target: RowTarget::Queue(position),
-                    queue_pos: Some(position),
-                    remove: None,
-                });
-            }
-        }
+        let rows = self.queue_rows();
+        let total: f64 = rows.iter().map(|row| row.secs).sum();
 
         let cover = self.st.cover.as_ref().map(|texture| texture.id());
         let subtitle = format!("{} pistas · {}", rows.len(), fmt_time(total));
@@ -2853,6 +2978,41 @@ impl App {
         );
         ui.add_space(8.0);
         self.track_list(ui, &rows, actions);
+    }
+
+    /// Filas de la cola, ya filtradas por la búsqueda. Se comparten entre la
+    /// vista de escritorio y la de «Ahora suena» del móvil.
+    fn queue_rows(&self) -> Vec<TrackRow> {
+        let mut rows = Vec::new();
+        let needle = self.search_needle();
+        for (position, &lib_idx) in self.st.queue.clone().iter().enumerate() {
+            if let Some(entry) = self.st.library.get(lib_idx) {
+                if !matches_filter(&needle, entry) {
+                    continue;
+                }
+                rows.push(TrackRow {
+                    title: entry.title.clone(),
+                    artist: if entry.artist.is_empty() {
+                        String::from("Desconocido")
+                    } else {
+                        entry.artist.clone()
+                    },
+                    album: entry.album.clone(),
+                    secs: entry.duration_secs,
+                    thumb: self
+                        .thumbs
+                        .get(&entry.path)
+                        .and_then(|t| t.as_ref())
+                        .map(|t| t.id()),
+                    seed: path_seed(&entry.path),
+                    lib_idx: Some(lib_idx),
+                    target: RowTarget::Queue(position),
+                    queue_pos: Some(position),
+                    remove: None,
+                });
+            }
+        }
+        rows
     }
 
     fn ui_youtube(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
@@ -3608,72 +3768,7 @@ impl App {
             .resizable(false)
             .default_width(346.0)
             .show(ctx, |ui| {
-                appearance_label(ui, "TEMA", &self.theme);
-                ui.horizontal_wrapped(|ui| {
-                    for kind in ThemeKind::ALL {
-                        if appearance_chip(
-                            ui,
-                            kind.label(),
-                            self.settings.kind == kind,
-                            self.theme.accent,
-                            &self.theme,
-                        )
-                        .clicked()
-                        {
-                            actions.push(Action::SetThemeKind(kind));
-                        }
-                    }
-                });
-
-                ui.add_space(10.0);
-                appearance_label(ui, "COLOR DE ACENTO", &self.theme);
-                ui.horizontal_wrapped(|ui| {
-                    for (index, palette) in ACCENTS.iter().enumerate() {
-                        let (rect, response) =
-                            ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
-                        let painter = ui.painter();
-                        let accent = Color32::from_rgb(
-                            palette.accent.0,
-                            palette.accent.1,
-                            palette.accent.2,
-                        );
-                        let secondary = Color32::from_rgb(
-                            palette.secondary.0,
-                            palette.secondary.1,
-                            palette.secondary.2,
-                        );
-                        painter.circle_filled(rect.center(), 11.5, accent);
-                        painter.circle_filled(rect.center(), 5.0, secondary);
-                        if self.settings.accent == index {
-                            painter.circle_stroke(
-                                rect.center(),
-                                14.0,
-                                egui::Stroke::new(1.6_f32, self.theme.text),
-                            );
-                        }
-                        if response.on_hover_text(palette.name).clicked() {
-                            actions.push(Action::SetAccent(index));
-                        }
-                    }
-                });
-
-                ui.add_space(10.0);
-                appearance_label(ui, "DENSIDAD", &self.theme);
-                ui.horizontal(|ui| {
-                    for density in Density::ALL {
-                        if appearance_chip(
-                            ui,
-                            density.label(),
-                            self.settings.density == density,
-                            self.theme.accent,
-                            &self.theme,
-                        )
-                        .clicked()
-                        {
-                            actions.push(Action::SetDensity(density));
-                        }
-                    }
-                });
+                self.ui_appearance_controls(ui, actions);
 
                 ui.add_space(12.0);
                 appearance_label(ui, "FOTO DE FONDO", &self.theme);

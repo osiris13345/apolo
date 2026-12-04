@@ -12,6 +12,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// YouTube Music existe en esta plataforma. En Android se compila
+/// `yt_stub.rs`, que lo pone a `false`.
+pub const AVAILABLE: bool = true;
+
 /// De dónde sale el yt-dlp que se está usando.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Source {

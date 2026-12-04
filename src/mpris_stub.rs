@@ -1,9 +1,10 @@
-//! Stub de MPRIS para Windows.
+//! Stub de MPRIS para Windows y Android.
 //!
-//! MPRIS usa D-Bus, que solo existe en Linux/Unix. Este módulo mantiene la
-//! misma interfaz que `mpris.rs` para que `main.rs` no necesite ramas en cada
-//! llamada: en Windows la integración con el reproductor del sistema
-//! simplemente no está disponible y el resto de la app funciona igual.
+//! MPRIS usa D-Bus, que solo existe en Linux/Unix de escritorio. Este módulo
+//! mantiene la misma interfaz que `mpris.rs` para que `main.rs` no necesite
+//! ramas en cada llamada: donde no hay bus (Windows, Android) la integración
+//! con el reproductor del sistema simplemente no está disponible y el resto de
+//! la app funciona igual.
 
 #![allow(dead_code)]
 
@@ -30,7 +31,7 @@ pub struct Snapshot {
     pub loop_mode: LoopMode,
 }
 
-/// Mango sin hilo: en Windows nunca hay reproductor MPRIS.
+/// Mango sin hilo: en Windows y Android nunca hay reproductor MPRIS.
 pub struct Mpris;
 
 impl Mpris {
@@ -46,7 +47,7 @@ impl Mpris {
     pub fn seeked(&self, _secs: f64) {}
 }
 
-/// `--check`: MPRIS no existe en Windows, así que se omite.
+/// `--check`: MPRIS no existe fuera de Linux de escritorio, así que se omite.
 pub fn bus_check() -> std::result::Result<String, String> {
-    Err(String::from("MPRIS solo existe en Linux"))
+    Err(String::from("MPRIS solo existe en Linux de escritorio"))
 }

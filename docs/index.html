@@ -666,6 +666,44 @@
       color: var(--muted);
     }
 
+    /* ---------- Glosario ---------- */
+
+    .glossary {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin: 0;
+    }
+
+    .glossary-item {
+      padding: 20px 22px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, .028), rgba(255, 255, 255, .008));
+    }
+
+    .glossary-item dt {
+      margin: 0 0 6px;
+      font-size: 15px;
+      font-weight: 650;
+      color: var(--accent);
+    }
+
+    .glossary-item dd {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    @media (max-width: 940px) {
+      .glossary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 640px) {
+      .glossary { grid-template-columns: 1fr; }
+    }
+
     /* ---------- Footer ---------- */
 
     .footer {
@@ -897,6 +935,32 @@
           <ul class="assets" id="asset-list" aria-label="Archivos de la versión"></ul>
         </div>
 
+        <div class="dl-main" style="margin-top:18px">
+          <div class="dl-top">
+            <span class="pill">Android</span>
+            <span>1.5.0 · release</span>
+          </div>
+          <h3>APOLO para Android</h3>
+          <p>APK firmado con debug keystore (3.7 MB). Instala el permiso de acceso a todos los archivos en Ajustes para escanear /sdcard/Music.</p>
+          <a class="btn btn-primary" href="assets/apolo-android.apk" download>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
+            <span>Descargar APK (Android)</span>
+          </a>
+          <p class="note">Requiere Android 7.0+ (API 24). Solo reproductor: sin búsqueda web, sin descargas, sin YouTube.</p>
+        </div>
+
+        <details class="build">
+          <summary>Versión Android · 1.5.0 «Prometeo»</summary>
+          <pre><code>APK firmado con debug keystore · targetSdk 35 · minSdk 24
+
+Cambios realizados:
+- Permiso MANAGE_EXTERNAL_STORAGE (READ_MEDIA_AUDIO no dejaba leer /sdcard/Music)
+- Escaneo de /sdcard/Music, /storage/emulated/0/Music y Download
+- Decodificación y escaneo en hilos (evita ANR con 150+ pistas)
+- Portadas: 4 por fotograma (limita el trabajo de la interfaz)
+- Fuentes del sistema: carga /system/fonts y .ttc (CJK) para canciones en otros idiomas</code></pre>
+        </details>
+
         <details class="build">
           <summary>¿Prefieres compilarlo tú?</summary>
           <pre><code>cd reproductor-music/Rust
@@ -950,6 +1014,32 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
       </div>
     </section>
   </main>
+
+  <section class="section" id="glosario">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Glosario</p>
+        <h2>Qué es cada cosa del reproductor.</h2>
+        <p>Términos que aparecen en APOLO y en cualquier reproductor de música, explicados sin tecnicismos.</p>
+      </div>
+
+      <dl class="glossary">
+        <div class="glossary-item"><dt>Biblioteca</dt><dd>Todas las canciones que APOLO encuentra en tus carpetas. Es la base: desde aquí añades a la cola o a listas.</dd></div>
+        <div class="glossary-item"><dt>Cola</dt><dd>El orden en que se van a reproducir las pistas. Puedes reordenarla arrastrando.</dd></div>
+        <div class="glossary-item"><dt>Aleatorio (shuffle)</dt><dd>Reproduce las pistas en orden desordenado, sin repetir hasta que todas suenen una vez.</dd></div>
+        <div class="glossary-item"><dt>Repetir (repeat)</dt><dd>Vuelve a sonar la pista actual (uno) o toda la cola (todos) al terminar.</dd></div>
+        <div class="glossary-item"><dt>Ecualizador</dt><dd>Ajusta graves, medios y agudos. Incluye preajustes (rock, pop, clásico…) y control manual.</dd></div>
+        <div class="glossary-item"><dt>Volumen</dt><dd>Nivel de sonido general. En el móvil también responde a los botones del teléfono.</dd></div>
+        <div class="glossary-item"><dt>Portada</dt><dd>Imagen del álbum incrustada en el archivo o descargada de YouTube. Si no hay, APOLO genera una con las iniciales.</dd></div>
+        <div class="glossary-item"><dt>Búsqueda</dt><dd>Filtra al instante por título, artista o álbum, sin distinguir tildes ni mayúsculas.</dd></div>
+        <div class="glossary-item"><dt>Historial</dt><dd>Las últimas pistas que escuchaste, para volver a ellas rápido.</dd></div>
+        <div class="glossary-item"><dt>Lista de reproducción (playlist)</dt><dd>Una colección que tú creas y ordenas a mano. Se importa y exporta en formato M3U.</dd></div>
+        <div class="glossary-item"><dt>Fade (fundido)</dt><dd>Subida o bajada gradual del volumen al cambiar de pista, para que no haya cortes bruscos.</dd></div>
+        <div class="glossary-item"><dt>Metadatos</dt><dd>Título, artista, álbum y duración guardados dentro del archivo de audio.</dd></div>
+        <div class="glossary-item"><dt>Formatos</dt><dd>MP3, FLAC, OGG, WAV, AAC y M4A. APOLO los decodifica sin convertirlos antes.</dd></div>
+      </dl>
+    </div>
+  </section>
 
   <footer class="footer">
     <div class="wrap nav">
