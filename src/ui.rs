@@ -232,7 +232,8 @@ enum RowTarget {
 }
 
 /// Una fila de la lista de pistas, ya preparada para dibujar.
-struct TrackRow {
+#[derive(Clone)]
+pub(crate) struct TrackRow {
     title: String,
     artist: String,
     album: String,
@@ -1111,8 +1112,44 @@ impl App {
         actions
     }
 
-    /// Decodifica una vez las carátulas de la biblioteca para la lista.
+    /// Decodifica en segundo plano las miniaturas de portada y las carga en la
+    /// UI cuando están listas, sin bloquear el hilo de la interfaz.
     fn ensure_thumbs(&mut self, ctx: &egui::Context) {
+        // Recoge los resultados ya decodificados por el hilo en segundo plano.
+        let mut received = false;
+        if let Some(rx) = self.thumb_rx.as_ref() {
+            while let Ok((path, decoded)) = rx.try_recv() {
+                let texture = decoded.and_then(|(width, height, rgba)| {
+                    if width == 0 || height == 0 {
+                        return None;
+                    }
+                    Some(ctx.load_texture(
+                        format!("thumb:{}", path.display()),
+                        egui::ColorImage::from_rgba_unmultiplied([width, height], &rgba),
+                        egui::TextureOptions::LINEAR,
+                    ))
+                });
+                self.thumbs.insert(path, texture);
+                received = true;
+            }
+            // El canal se cierra cuando el hilo termina toda la cola.
+            if let Err(std::sync::mpsc::TryRecvError::Disconnected) = rx.try_recv() {
+                self.thumb_rx = None;
+                self.thumb_tx = None;
+                self.thumb_decoding = false;
+            }
+        }
+        if received {
+            // Las filas cacheadas guardan TextureId; hay que reconstruirlas.
+            self.library_rows_cache = None;
+            ctx.request_repaint();
+        }
+
+        if self.thumb_decoding {
+            ctx.request_repaint();
+            return;
+        }
+
         let pending: Vec<(std::path::PathBuf, Vec<u8>)> = self
             .st
             .library
@@ -1121,30 +1158,31 @@ impl App {
             .map(|entry| (entry.path.clone(), entry.cover.clone().unwrap_or_default()))
             .collect();
 
-        // Decodificar portadas cuesta: se hacen unas pocas por fotograma para
-        // no congelar la interfaz (con 156 pistas tardaba tanto que la ventana
-        // dejaba de responder).
-        const POR_FOTOGRAMA: usize = 4;
-        if pending.len() > POR_FOTOGRAMA {
-            ctx.request_repaint();
+        if pending.is_empty() {
+            return;
         }
 
-        for (path, bytes) in pending.into_iter().take(POR_FOTOGRAMA) {
-            let texture = image::load_from_memory(&bytes).ok().and_then(|image| {
-                let thumb = image.resize_to_fill(128, 128, image::imageops::FilterType::Lanczos3);
-                let rgba = thumb.to_rgba8();
-                let size = [rgba.width() as usize, rgba.height() as usize];
-                if size[0] == 0 || size[1] == 0 {
-                    return None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.thumb_tx = Some(tx.clone());
+        self.thumb_rx = Some(rx);
+        self.thumb_decoding = true;
+
+        std::thread::spawn(move || {
+            for (path, bytes) in pending {
+                let decoded = image::load_from_memory(&bytes).ok().map(|image| {
+                    let thumb = image.resize_to_fill(128, 128, image::imageops::FilterType::Lanczos3);
+                    let rgba = thumb.to_rgba8();
+                    (
+                        rgba.width() as usize,
+                        rgba.height() as usize,
+                        rgba.into_raw(),
+                    )
+                });
+                if tx.send((path, decoded)).is_err() {
+                    break;
                 }
-                Some(ctx.load_texture(
-                    format!("thumb:{}", path.display()),
-                    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
-                    egui::TextureOptions::LINEAR,
-                ))
-            });
-            self.thumbs.insert(path, texture);
-        }
+            }
+        });
     }
 
     // -- Barra superior ------------------------------------------------------
@@ -2242,10 +2280,12 @@ impl App {
 
     fn ui_home(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let total = self.st.library.len();
+        let mut seen_artists: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
         let mut artists: Vec<String> = Vec::new();
         for entry in &self.st.library {
             let artist = entry.artist.trim();
-            if !artist.is_empty() && !artists.iter().any(|known| known == artist) {
+            if !artist.is_empty() && seen_artists.insert(artist.to_string()) {
                 artists.push(artist.to_string());
             }
         }
@@ -3098,7 +3138,7 @@ impl App {
     }
 
     fn ui_library(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
-        let rows = self.library_rows();
+        let rows = self.library_rows_cached().to_vec();
         let total: f64 = self.st.library.iter().map(|entry| entry.duration_secs).sum();
         let cover = self
             .st
@@ -3668,11 +3708,33 @@ impl App {
             .collect()
     }
 
+    /// Filas de la biblioteca con caché: se recalculan solo si cambia la
+    /// biblioteca, el filtro, el criterio de ordenación o el número de miniaturas.
+    fn library_rows_cached(&mut self) -> &[TrackRow] {
+        let key = (
+            self.st.library.len(),
+            self.filter.clone(),
+            self.sort_mode,
+            self.thumbs.len(),
+        );
+        let needs_rebuild = self
+            .library_rows_cache
+            .as_ref()
+            .map(|(cached_key, _)| cached_key != &key)
+            .unwrap_or(true);
+        if needs_rebuild {
+            let rows = self.library_rows();
+            self.library_rows_cache = Some((key, rows));
+        }
+        &self.library_rows_cache.as_ref().unwrap().1
+    }
+
     fn ui_favorites(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         // Reutiliza la lista de la biblioteca (búsqueda + ordenación) y filtra
         // por favoritos, evitando duplicar el mapeo a TrackRow.
         let rows: Vec<TrackRow> = self
-            .library_rows()
+            .library_rows_cached()
+            .to_vec()
             .into_iter()
             .filter(|row| {
                 row.lib_idx

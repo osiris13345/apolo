@@ -3288,6 +3288,13 @@ pub struct App {
     filter: String,
     /// Miniaturas ya decodificadas (`None` si la portada no se pudo leer).
     thumbs: std::collections::HashMap<PathBuf, Option<egui::TextureHandle>>,
+    /// Caché de filas de la biblioteca para no reordenar ni clonar cada fotograma.
+    library_rows_cache: Option<((usize, String, u8, usize), Vec<crate::ui::TrackRow>)>,
+    /// Canal para recibir miniaturas decodificadas en segundo plano.
+    thumb_tx: Option<std::sync::mpsc::Sender<(PathBuf, Option<(usize, usize, Vec<u8>)>)>>,
+    thumb_rx: Option<std::sync::mpsc::Receiver<(PathBuf, Option<(usize, usize, Vec<u8>)>)>>,
+    /// Indica si un hilo está decodificando miniaturas.
+    thumb_decoding: bool,
     /// Canal del hilo que escanea las carpetas de música (tarda con muchas
     /// pistas y bloqueaba la interfaz).
     scan_rx: Option<Receiver<Vec<LibraryEntry>>>,
@@ -3665,6 +3672,10 @@ impl App {
             tag_cover_bytes: None,
             filter: String::new(),
             thumbs: std::collections::HashMap::new(),
+            library_rows_cache: None,
+            thumb_tx: None,
+            thumb_rx: None,
+            thumb_decoding: false,
             scan_rx: None,
             repair_rx: None,
             repair_done: 0,
@@ -4126,6 +4137,7 @@ impl App {
                                     e.artist = self.tag_artist.clone();
                                     e.album = self.tag_album.clone();
                                 }
+                                self.library_rows_cache = None;
                                 self.status = Some(String::from("Etiquetas guardadas."));
                                 self.tag_editor = None;
                             }
@@ -4421,6 +4433,7 @@ impl App {
         let mut removed = std::collections::HashSet::new();
         removed.insert(entry.path.clone());
         self.drop_tracks(&removed);
+        self.library_rows_cache = None;
         self.status = Some(String::from("Canción quitada de la biblioteca."));
     }
 
@@ -5296,6 +5309,7 @@ impl App {
 
         let added = found.len();
         self.st.library.extend(found);
+        self.library_rows_cache = None;
         if self.st.queue.is_empty() && !self.st.library.is_empty() {
             self.st.queue = (0..self.st.library.len()).collect();
         }
