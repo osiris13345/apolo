@@ -11,12 +11,14 @@
 //!   `CustomTheme::light` o crea el tuyo propio).
 //! - Distribución de los widgets: `App::ui_custom`.
 
-// MPRIS usa D-Bus, que existe en Linux/Unix de escritorio.
+// Integración con el escritorio: MPRIS en Linux/Unix, SMTC en Windows.
 #[cfg(unix)]
 mod mpris;
-// En Windows no hay D-Bus/MPRIS: se usa un stub con la misma interfaz.
-#[cfg(not(unix))]
-#[path = "mpris_stub.rs"]
+#[cfg(windows)]
+#[path = "smtc.rs"]
+mod mpris;
+#[cfg(not(any(unix, windows)))]
+#[path = "smtc_stub.rs"]
 mod mpris;
 // Discord Rich Presence va por el socket IPC de Discord de escritorio.
 mod discord;
@@ -408,6 +410,10 @@ pub struct Settings {
     pub background_opacity: f32,
     /// Usar los colores de la foto como tema (fondo y acentos).
     pub image_theme: bool,
+    /// Escala de la interfaz (1.0 = 100 %).
+    pub scale: f32,
+    /// Desactivar animaciones y transiciones.
+    pub reduce_motion: bool,
     /// Tarjetas de Inicio: (widget, visible, ancho completo).
     pub home_widgets: Vec<(HomeWidget, bool, bool)>,
 }
@@ -422,6 +428,8 @@ impl Default for Settings {
             background: None,
             background_opacity: 0.35,
             image_theme: false,
+            scale: 1.0,
+            reduce_motion: false,
             home_widgets: HomeWidget::ALL
                 .iter()
                 .map(|widget| (*widget, true, false))
@@ -438,6 +446,90 @@ pub fn tint(color: Color32, amount: f32) -> Color32 {
         value.round().clamp(0.0, 255.0) as u8
     };
     Color32::from_rgb(mix(color.r()), mix(color.g()), mix(color.b()))
+}
+
+/// Luminancia relativa de un color (WCAG 2.1).
+pub fn relative_luminance(color: Color32) -> f32 {
+    fn channel(value: u8) -> f32 {
+        let value = value as f32 / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+}
+
+/// Contraste entre dos colores, de 1:1 a 21:1.
+pub fn contrast_ratio(a: Color32, b: Color32) -> f32 {
+    let (light, dark) = {
+        let (la, lb) = (relative_luminance(a), relative_luminance(b));
+        if la >= lb {
+            (la, lb)
+        } else {
+            (lb, la)
+        }
+    };
+    (light + 0.05) / (dark + 0.05)
+}
+
+/// Oscurece o aclara `fg` lo justo para alcanzar `min` de contraste sobre `bg`.
+pub fn ensure_contrast(fg: Color32, bg: Color32, min: f32) -> Color32 {
+    if contrast_ratio(fg, bg) >= min {
+        return fg;
+    }
+    let target = if relative_luminance(bg) > 0.35 {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    };
+    let mix = |amount: f32| {
+        let blend = |from: u8, to: u8| {
+            (from as f32 + (to as f32 - from as f32) * amount)
+                .round()
+                .clamp(0.0, 255.0) as u8
+        };
+        Color32::from_rgb(
+            blend(fg.r(), target.r()),
+            blend(fg.g(), target.g()),
+            blend(fg.b(), target.b()),
+        )
+    };
+    // Búsqueda binaria del primer tono que cumple: conserva el color original
+    // tanto como sea posible.
+    let (mut low, mut high) = (0.0_f32, 1.0_f32);
+    for _ in 0..12 {
+        let mid = 0.5 * (low + high);
+        if contrast_ratio(mix(mid), bg) >= min {
+            high = mid;
+        } else {
+            low = mid;
+        }
+    }
+    mix(high)
+}
+
+/// Color de texto legible encima de un relleno (botones y píldoras de acento).
+pub fn ink_on(fill: Color32) -> Color32 {
+    let light = Color32::from_rgb(250, 250, 255);
+    let dark = Color32::from_rgb(18, 16, 28);
+    if contrast_ratio(light, fill) >= contrast_ratio(dark, fill) {
+        light
+    } else {
+        dark
+    }
+}
+
+/// Garantiza el contraste AA del texto y el acento sobre todos los fondos del
+/// tema (ventana, superficie y tarjetas).
+fn enforce_theme_contrast(mut theme: CustomTheme) -> CustomTheme {
+    for bg in [theme.background, theme.surface, theme.card_background] {
+        theme.text = ensure_contrast(theme.text, bg, 7.0);
+        theme.text_secondary = ensure_contrast(theme.text_secondary, bg, 4.5);
+        theme.accent = ensure_contrast(theme.accent, bg, 4.5);
+    }
+    theme
 }
 
 /// Tema final: base del tema + paleta de acento + densidad.
@@ -463,7 +555,7 @@ pub fn theme_from(kind: ThemeKind, accent: usize, density: Density) -> CustomThe
     theme.cover_size = cover;
     theme.row_height = row;
     theme.spacing = spacing;
-    theme
+    enforce_theme_contrast(theme)
 }
 
 // ---------------------------------------------------------------------------
@@ -648,7 +740,7 @@ pub fn apply_image_palette(
         theme.card_background = hsv_color(hue, saturation * 0.45, 0.14);
         theme.cover_fallback = hsv_color(hue, saturation * 0.35, 0.26);
     }
-    theme
+    enforce_theme_contrast(theme)
 }
 
 fn settings_file() -> PathBuf {
@@ -678,6 +770,14 @@ fn load_settings_at(path: &Path) -> Settings {
                 if let Some(density) = Density::from_key(value) {
                     settings.density = density;
                 }
+            }
+            "scale" => {
+                if let Ok(percent) = value.parse::<f32>() {
+                    settings.scale = (percent / 100.0).clamp(0.9, 1.5);
+                }
+            }
+            "reduce_motion" => {
+                settings.reduce_motion = value == "1" || value.eq_ignore_ascii_case("true");
             }
             "window" => {
                 let parts: Vec<f32> = value
@@ -747,7 +847,11 @@ fn save_settings_at(path: &Path, settings: &Settings) {
         format!("theme={}", settings.kind.key()),
         format!("accent={}", settings.accent.min(ACCENTS.len() - 1)),
         format!("density={}", settings.density.key()),
+        format!("scale={:.0}", settings.scale.clamp(0.9, 1.5) * 100.0),
     ];
+    if settings.reduce_motion {
+        lines.push(String::from("reduce_motion=1"));
+    }
     if let Some((x, y, width, height)) = settings.window {
         lines.push(format!("window={x:.0},{y:.0},{width:.0},{height:.0}"));
     }
@@ -1000,6 +1104,92 @@ fn save_plays_at(path: &Path, stats: &PlayStats) {
 
 fn load_plays() -> PlayStats {
     load_plays_at(&stats_file())
+}
+
+fn favorites_file() -> PathBuf {
+    data_dir().join("favorites.txt")
+}
+
+fn load_favorites() -> std::collections::HashSet<PathBuf> {
+    let mut set = std::collections::HashSet::new();
+    for line in read_lines(&favorites_file()) {
+        let path = line.trim();
+        if !path.is_empty() {
+            set.insert(PathBuf::from(path));
+        }
+    }
+    set
+}
+
+fn save_favorites(favorites: &std::collections::HashSet<PathBuf>) {
+    let mut entries: Vec<String> = favorites.iter().map(|p| p.to_string_lossy().to_string()).collect();
+    entries.sort();
+    write_lines(&favorites_file(), &entries);
+}
+
+fn load_lyrics(entry: &LibraryEntry) -> String {
+    // Archivo .lrc o .txt junto a la pista.
+    for ext in ["lrc", "txt"] {
+        let candidate = entry.path.with_extension(ext);
+        if let Ok(text) = std::fs::read_to_string(&candidate) {
+            if !text.trim().is_empty() {
+                return text;
+            }
+        }
+    }
+    // Etiquetas incrustadas.
+    if let Ok(tagged) = lofty::read_from_path(&entry.path) {
+        if let Some(tag) = tagged.primary_tag() {
+            for key in [lofty::tag::ItemKey::UnsyncLyrics, lofty::tag::ItemKey::Lyrics] {
+                if let Some(value) = tag.get_string(key) {
+                    if !value.trim().is_empty() {
+                        return value.to_string();
+                    }
+                }
+            }
+        }
+    }
+    String::from("Sin letras disponibles.")
+}
+
+fn write_basic_tags(
+    path: &Path,
+    title: &str,
+    artist: &str,
+    album: &str,
+    cover: Option<&[u8]>,
+) -> Result<(), String> {
+    use std::fs::OpenOptions;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    let mut tagged = lofty::file::BoundTaggedFile::read_from(
+        file,
+        lofty::config::ParseOptions::new(),
+    )
+    .map_err(|e| e.to_string())?;
+    if tagged.first_tag_mut().is_none() {
+        let tag = lofty::tag::Tag::new(tagged.file_type().primary_tag_type());
+        tagged.insert_tag(tag);
+    }
+    if let Some(tag) = tagged.first_tag_mut() {
+        tag.insert_text(lofty::tag::ItemKey::TrackTitle, title.to_string());
+        tag.insert_text(lofty::tag::ItemKey::TrackArtist, artist.to_string());
+        tag.insert_text(lofty::tag::ItemKey::AlbumTitle, album.to_string());
+        if let Some(bytes) = cover {
+            tag.remove_picture_type(lofty::picture::PictureType::CoverFront);
+            let picture = lofty::picture::Picture::unchecked(bytes.to_vec())
+                .pic_type(lofty::picture::PictureType::CoverFront)
+                .build();
+            tag.push_picture(picture);
+        }
+    }
+    tagged
+        .save(lofty::config::WriteOptions::default())
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 fn save_plays(stats: &PlayStats) {
@@ -1482,6 +1672,64 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: Colo
 }
 
 /// Botón de icono con animación de hover: halo, escala suave y tooltip.
+/// Nombre accesible de los controles que se dibujan a mano.
+///
+/// egui solo describe sus widgets nativos: un rectángulo con `Sense::click()`
+/// pintado con `painter` llega al lector de pantalla sin nombre. Estos métodos
+/// rellenan la información que consume AccessKit.
+pub(crate) trait Accessible {
+    /// Control con nombre y rol de botón.
+    fn a11y(self, label: impl ToString) -> Self;
+    /// Igual, marcando si está activo (navegación, aleatorio, repetir…).
+    fn a11y_selected(self, label: impl ToString, selected: bool) -> Self;
+    /// Barra de progreso o volumen: valor entre 0 y 1.
+    fn a11y_slider(self, label: impl ToString, value: f64) -> Self;
+}
+
+impl Accessible for egui::Response {
+    fn a11y(self, label: impl ToString) -> Self {
+        let label = label.to_string();
+        self.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label)
+        });
+        self
+    }
+
+    fn a11y_selected(self, label: impl ToString, selected: bool) -> Self {
+        let label = label.to_string();
+        self.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, &label)
+        });
+        self
+    }
+
+    fn a11y_slider(self, label: impl ToString, value: f64) -> Self {
+        let label = label.to_string();
+        self.widget_info(|| egui::WidgetInfo::slider(true, value.clamp(0.0, 1.0), &label));
+        self
+    }
+}
+
+/// Anillo de foco del teclado alrededor de un control redondo.
+fn paint_focus_circle(ui: &egui::Ui, rect: egui::Rect, response: &egui::Response, color: Color32) {
+    if response.has_focus() {
+        ui.painter().circle_stroke(
+            rect.center(),
+            rect.width() * 0.58,
+            egui::Stroke::new(2.0_f32, color),
+        );
+    }
+}
+
+/// Duración de una animación: cero si el usuario pidió reducir el movimiento.
+pub(crate) fn motion(ui: &egui::Ui, seconds: f32) -> f32 {
+    if ui.style().animation_time <= 0.0 {
+        0.0
+    } else {
+        seconds
+    }
+}
+
 fn icon_button(
     ui: &mut egui::Ui,
     icon: Icon,
@@ -1491,6 +1739,7 @@ fn icon_button(
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     paint_icon_button(ui, rect, &response, icon, color, active);
+    paint_focus_circle(ui, rect, &response, color);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -1506,6 +1755,7 @@ fn icon_button_at(
 ) -> egui::Response {
     let response = ui.interact(rect, id, Sense::click());
     paint_icon_button(ui, rect, &response, icon, color, active);
+    paint_focus_circle(ui, rect, &response, color);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -1519,7 +1769,7 @@ fn paint_icon_button(
 ) {
     let hover = ui
         .ctx()
-        .animate_bool_with_time(response.id, response.hovered(), 0.12);
+        .animate_bool_with_time(response.id, response.hovered(), motion(ui, 0.12));
 
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
@@ -1540,6 +1790,7 @@ fn paint_icon_button(
 fn play_button(ui: &mut egui::Ui, playing: bool, accent: Color32, ink: Color32) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::click());
     paint_play_button(ui, rect, &response, playing, accent, ink);
+    paint_focus_circle(ui, rect, &response, accent);
     if playing {
         ui.ctx().request_repaint_after(Duration::from_millis(50));
     }
@@ -1558,6 +1809,7 @@ fn play_button_at(
 ) -> egui::Response {
     let response = ui.interact(rect, id, Sense::click());
     paint_play_button(ui, rect, &response, playing, accent, ink);
+    paint_focus_circle(ui, rect, &response, accent);
     if playing {
         ui.ctx().request_repaint_after(Duration::from_millis(50));
     }
@@ -1575,7 +1827,7 @@ fn paint_play_button(
     let size = rect.width();
     let hover = ui
         .ctx()
-        .animate_bool_with_time(response.id, response.hovered(), 0.15);
+        .animate_bool_with_time(response.id, response.hovered(), motion(ui, 0.15));
 
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
@@ -2857,6 +3109,10 @@ enum Action {
     SetThemeKind(ThemeKind),
     SetAccent(usize),
     SetDensity(Density),
+    /// Escala de toda la interfaz (0.9 – 1.5).
+    SetScale(f32),
+    /// Activar o desactivar las animaciones.
+    SetReduceMotion(bool),
     SearchYt,
     PlayYt(usize),
     ImportYt,
@@ -2909,6 +3165,12 @@ enum Action {
     QueueDragEnd(usize),
     ToggleSelect(usize),
     SelectRange(Vec<usize>),
+    ToggleFavorite(usize),
+    SetSortMode(u8),
+    ViewLyrics(usize),
+    OpenTagEditor(usize),
+    SaveTagEditor,
+    CloseTagEditor,
     ClearSelection,
     PlaySelected,
     AddSelectedToPlaylist,
@@ -2940,6 +3202,7 @@ struct Confirm {
 #[derive(Clone, PartialEq, Eq)]
 enum View {
     Library,
+    Favorites,
     Albums,
     Artists,
     Album(String),
@@ -3003,6 +3266,24 @@ pub struct App {
     new_playlist_name: String,
     /// Sección visible en el panel central.
     view: View,
+    /// Pistas marcadas como favoritas (rutas).
+    favorites: std::collections::HashSet<PathBuf>,
+    /// Criterio de ordenación de la biblioteca (0 título, 1 artista, 2 álbum, 3 duración).
+    sort_mode: u8,
+    /// Ventana de letras abierta.
+    lyrics_window: bool,
+    /// Texto de letras de la pista actual.
+    lyrics_text: String,
+    /// Ventana del editor de etiquetas abierta.
+    tag_editor: Option<usize>,
+    /// Campos del editor de etiquetas.
+    tag_title: String,
+    tag_artist: String,
+    tag_album: String,
+    /// Ruta escrita para la nueva carátula.
+    tag_cover_input: String,
+    /// Bytes de la carátula a incrustar (si se cargó).
+    tag_cover_bytes: Option<Vec<u8>>,
     /// Texto del buscador superior.
     filter: String,
     /// Miniaturas ya decodificadas (`None` si la portada no se pudo leer).
@@ -3030,6 +3311,8 @@ pub struct App {
     settings: Settings,
     /// Ventana de apariencia abierta.
     appearance_window: bool,
+    /// Ventana de atajos de teclado abierta.
+    shortcuts_window: bool,
     /// Panel de personalización del tablero de Inicio abierto.
     home_customize: bool,
     /// Cuándo apareció Inicio, para animar la entrada de las tarjetas.
@@ -3288,6 +3571,7 @@ impl App {
         }
 
         let settings = load_settings();
+        cc.egui_ctx.set_zoom_factor(settings.scale);
         let image_palette = if settings.image_theme {
             settings.background.as_deref().and_then(image_palette)
         } else {
@@ -3369,6 +3653,16 @@ impl App {
             new_playlist_name: String::new(),
             // La app abre en Inicio, con lo recién agregado y lo más escuchado.
             view: View::Home,
+            favorites: load_favorites(),
+            sort_mode: 0,
+            lyrics_window: false,
+            lyrics_text: String::new(),
+            tag_editor: None,
+            tag_title: String::new(),
+            tag_artist: String::new(),
+            tag_album: String::new(),
+            tag_cover_input: String::new(),
+            tag_cover_bytes: None,
             filter: String::new(),
             thumbs: std::collections::HashMap::new(),
             scan_rx: None,
@@ -3383,6 +3677,7 @@ impl App {
             focus_search: false,
             settings,
             appearance_window: false,
+            shortcuts_window: false,
             home_customize: false,
             home_anim_at: Some(Instant::now()),
             home_search: String::new(),
@@ -3659,6 +3954,15 @@ impl App {
                 self.settings.density = density;
                 self.refresh_theme();
             }
+            Action::SetScale(scale) => {
+                self.settings.scale = scale.clamp(0.9, 1.5);
+                self.ctx.set_zoom_factor(self.settings.scale);
+                save_settings(&self.settings);
+            }
+            Action::SetReduceMotion(enabled) => {
+                self.settings.reduce_motion = enabled;
+                save_settings(&self.settings);
+            }
             Action::SearchYt => self.start_search(),
             Action::PlayYt(index) => self.play_yt(index),
             Action::ImportYt => self.start_import(),
@@ -3767,6 +4071,74 @@ impl App {
             Action::PlaySelected => self.play_selection(),
             Action::AddSelectedToPlaylist => self.add_selection_to_playlist(),
             Action::RemoveSelected => self.remove_selection(),
+            Action::ToggleFavorite(index) => {
+                if let Some(entry) = self.st.library.get(index) {
+                    let path = entry.path.clone();
+                    if !self.favorites.insert(path.clone()) {
+                        self.favorites.remove(&path);
+                    }
+                    save_favorites(&self.favorites);
+                }
+            }
+            Action::SetSortMode(mode) => {
+                self.sort_mode = mode.min(3);
+            }
+            Action::ViewLyrics(index) => {
+                if let Some(entry) = self.st.library.get(index) {
+                    self.lyrics_text = load_lyrics(entry);
+                    self.lyrics_window = true;
+                }
+            }
+            Action::OpenTagEditor(index) => {
+                if let Some(entry) = self.st.library.get(index) {
+                    self.tag_title = entry.title.clone();
+                    self.tag_artist = entry.artist.clone();
+                    self.tag_album = entry.album.clone();
+                    self.tag_cover_input.clear();
+                    self.tag_cover_bytes = None;
+                    self.tag_editor = Some(index);
+                }
+            }
+            Action::SaveTagEditor => {
+                if let Some(index) = self.tag_editor {
+                    if let Some(entry) = self.st.library.get(index).cloned() {
+                        // Si hay ruta de carátula escrita, cárgala ahora.
+                        if self.tag_cover_bytes.is_none() && !self.tag_cover_input.trim().is_empty() {
+                            match std::fs::read(self.tag_cover_input.trim()) {
+                                Ok(bytes) => self.tag_cover_bytes = Some(bytes),
+                                Err(err) => {
+                                    self.status = Some(format!("No se pudo leer la carátula: {err}"));
+                                }
+                            }
+                        }
+                        let cover = self.tag_cover_bytes.as_deref();
+                        let result = write_basic_tags(
+                            &entry.path,
+                            &self.tag_title,
+                            &self.tag_artist,
+                            &self.tag_album,
+                            cover,
+                        );
+                        match result {
+                            Ok(()) => {
+                                if let Some(e) = self.st.library.get_mut(index) {
+                                    e.title = self.tag_title.clone();
+                                    e.artist = self.tag_artist.clone();
+                                    e.album = self.tag_album.clone();
+                                }
+                                self.status = Some(String::from("Etiquetas guardadas."));
+                                self.tag_editor = None;
+                            }
+                            Err(err) => {
+                                self.status = Some(format!("No se pudo guardar: {err}"));
+                            }
+                        }
+                    }
+                }
+            }
+            Action::CloseTagEditor => {
+                self.tag_editor = None;
+            }
         }
     }
 
@@ -4233,6 +4605,7 @@ impl App {
             loop_key,
             theme_key,
             view_key,
+            help,
             escape,
         ) = ctx.input(|input| {
             let command = input.modifiers.command;
@@ -4262,6 +4635,7 @@ impl App {
                 .into_iter()
                 .find(|(key, _)| typed(*key))
                 .map(|(_, view)| view),
+                input.key_pressed(egui::Key::F1),
                 input.key_pressed(egui::Key::Escape),
             )
         });
@@ -4273,8 +4647,12 @@ impl App {
             return;
         }
 
-        if escape && self.eq_window {
+        if escape {
             self.eq_window = false;
+            self.shortcuts_window = false;
+        }
+        if help {
+            self.shortcuts_window = !self.shortcuts_window;
         }
         if let Some(view) = view_key {
             self.apply(Action::SetView(view));
@@ -5121,6 +5499,7 @@ impl App {
                 track,
                 playing: self.st.playing,
                 position: self.st.elapsed(),
+                #[cfg(unix)]
                 volume: self.st.volume,
                 shuffle: self.shuffle,
                 loop_mode: self.loop_mode,
@@ -5157,7 +5536,13 @@ impl App {
         let Ok(image) = image::load_from_memory(&bytes) else {
             return;
         };
-        let rgba = image.thumbnail(512, 512).to_rgba8();
+        // Calidad: se conserva la proporción y se redimensiona con Lanczos3
+        // a una resolución alta para que la portada no quede borrosa en pantallas
+        // HiDPI o al ampliarla.
+        // Se recorta al cuadrado (en lugar de deformar) para que la portada no
+        // salga estirada en los rectángulos cuadrados de la interfaz.
+        let image = image.resize_to_fill(1024, 1024, image::imageops::FilterType::Lanczos3);
+        let rgba = image.to_rgba8();
         let size = [rgba.width() as usize, rgba.height() as usize];
         let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
         self.st.cover = Some(ctx.load_texture(
@@ -5209,6 +5594,11 @@ impl App {
         style.spacing.item_spacing = Vec2::new(self.theme.spacing, self.theme.spacing * 0.6);
         style.spacing.button_padding = Vec2::new(10.0, 5.0);
         style.spacing.scroll = egui::style::ScrollStyle::floating();
+        style.animation_time = if self.settings.reduce_motion {
+            0.0
+        } else {
+            egui::Style::default().animation_time
+        };
 
         ctx.set_style(style);
     }
@@ -5999,6 +6389,8 @@ fn run_check() -> Result<(), String> {
         background: Some(String::from("/tmp/music-player-check-bg.png")),
         background_opacity: 0.6,
         image_theme: true,
+        scale: 1.2,
+        reduce_motion: true,
         home_widgets: HomeWidget::ALL
             .iter()
             .map(|widget| (*widget, true, false))
@@ -6016,7 +6408,42 @@ fn run_check() -> Result<(), String> {
     if sepia.cover_size != 158.0 || sepia.row_height != 54.0 {
         return Err(String::from("la densidad no cambia el tema"));
     }
+
+    // Contraste AA: texto y acento legibles en todos los temas y acentos, y
+    // tinta de los botones rellenos legible sobre el acento.
+    for kind in ThemeKind::ALL {
+        for accent in 0..ACCENTS.len() {
+            let theme = theme_from(kind, accent, Density::Normal);
+            for (name, fg, min) in [
+                ("texto", theme.text, 7.0),
+                ("texto secundario", theme.text_secondary, 4.5),
+                ("acento", theme.accent, 4.5),
+            ] {
+                for (surface, bg) in [
+                    ("fondo", theme.background),
+                    ("superficie", theme.surface),
+                    ("tarjeta", theme.card_background),
+                ] {
+                    let ratio = contrast_ratio(fg, bg);
+                    if ratio < min {
+                        return Err(format!(
+                            "contraste insuficiente en {:?}/{}: {name} sobre {surface} = {ratio:.2}:1 (mínimo {min}:1)",
+                            kind, ACCENTS[accent].name
+                        ));
+                    }
+                }
+            }
+            let ink = ink_on(theme.accent);
+            if contrast_ratio(ink, theme.accent) < 4.5 {
+                return Err(format!(
+                    "la tinta de los botones no se lee bien sobre el acento de {:?}/{} ",
+                    kind, ACCENTS[accent].name
+                ));
+            }
+        }
+    }
     println!("OK apariencia: tema, acento, densidad y ventana guardados y recuperados");
+    println!("OK contraste: textos y acentos cumplen AA en los 5 temas y 7 acentos");
 
     // 5d. Tema a partir de una foto: la mitad azul, la mitad naranja.
     let palette_file = std::env::temp_dir().join("music-player-check-palette.png");
@@ -6197,9 +6624,16 @@ fn run_check() -> Result<(), String> {
     }
     println!("OK búsqueda: «cancion», «JOSÉ» y «nandu» encuentran «Canción», «José» y «Ñandú»");
 
-    // 5f. MPRIS: anunciarse en el bus de sesión (si lo hay).
-    if cfg!(not(unix)) {
-        println!("OMITIDO: MPRIS (solo existe en Linux de escritorio)");
+    // 5f. Integración con el escritorio: SMTC en Windows, MPRIS en Linux.
+    if cfg!(windows) {
+        match mpris::bus_check() {
+            Ok(name) => println!("OK SMTC: {name}"),
+            Err(err) => {
+                return Err(format!("no se pudo anunciar APOLO por SMTC: {err}"))
+            }
+        }
+    } else if cfg!(not(unix)) {
+        println!("OMITIDO: integración de escritorio (solo Linux/Windows)");
     } else if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
         println!("OMITIDO: MPRIS (sin bus de sesión)");
     } else {
@@ -6330,6 +6764,14 @@ fn hide_console_if_gui() {
 
 /// Arranque de la aplicación: lo llama `main.rs`.
 pub fn run_desktop() -> eframe::Result<()> {
+    #[cfg(windows)]
+    {
+        use windows::core::HSTRING;
+        use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+        // Asocia el proceso con el AppUserModelID del instalador para que SMTC
+        // y la barra de tareas agrupen la ventana correctamente.
+        let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from("APOLO.MusicPlayer")) };
+    }
     #[cfg(windows)]
     hide_console_if_gui();
 

@@ -15,6 +15,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+AppUserModelID=APOLO.MusicPlayer
 DefaultDirName={localappdata}\Programs\APOLO
 DefaultGroupName=APOLO
 DisableProgramGroupPage=yes
