@@ -6,7 +6,7 @@
   <title>APOLO — reproductor de música en Rust</title>
   <meta name="description" content="APOLO es un reproductor de música de escritorio escrito en Rust: rápido, ligero, sin cuentas. Biblioteca local, YouTube Music, listas M3U, ecualizador y Discord Rich Presence.">
   <meta property="og:title" content="APOLO — reproductor de música en Rust">
-  <meta property="og:description" content="Tu música, tus listas y YouTube Music en una sola ventana. Windows, Linux y Android.">
+  <meta property="og:description" content="Tu música, tus listas y YouTube Music en una sola ventana. Windows y Linux.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="APOLO">
   <meta property="og:locale" content="es_ES">
@@ -15,14 +15,14 @@
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="APOLO 1.5 «Prometeo», reproductor de música en Rust para Windows, Linux y Android">
+  <meta property="og:image:alt" content="APOLO 1.5 «Prometeo», reproductor de música en Rust para Windows y Linux">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@APOLO_Deb">
   <meta name="twitter:creator" content="@APOLO_Deb">
   <meta name="twitter:title" content="APOLO — reproductor de música en Rust">
-  <meta name="twitter:description" content="Tu música, tus listas y YouTube Music en una sola ventana. Windows, Linux y Android.">
+  <meta name="twitter:description" content="Tu música, tus listas y YouTube Music en una sola ventana. Windows y Linux.">
   <meta name="twitter:image" content="https://osiris13345.github.io/apolo/assets/og-apolo.png">
-  <meta name="twitter:image:alt" content="APOLO 1.5 «Prometeo», reproductor de música en Rust para Windows, Linux y Android">
+  <meta name="twitter:image:alt" content="APOLO 1.5 «Prometeo», reproductor de música en Rust para Windows y Linux">
   <meta name="theme-color" content="#0a0a13">
   <link rel="canonical" href="https://osiris13345.github.io/apolo/">
   <link rel="icon" href="assets/apolo-logo-violeta.png">
@@ -186,14 +186,6 @@
       display: inline-block; font-size: .68rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
       color: var(--accent); background: var(--accent-ghost); border-radius: 6px; padding: 4px 9px; margin-bottom: 16px;
     }
-    .tag.dev { color: #ffcf8a; background: rgba(255, 193, 107, .13); }
-    .alpha-tag {
-      font-size: .62rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
-      color: #ffcf8a; background: rgba(255, 193, 107, .14); border-radius: 5px; padding: 3px 7px;
-      margin-left: 6px; vertical-align: middle;
-    }
-    .card.is-dev { border-color: rgba(255, 193, 107, .28); }
-    .card.is-dev .meta { color: #b9a488; }
     .card h3 { font-size: 1.22rem; margin: 0 0 8px; letter-spacing: -.01em; }
     .card p { margin: 0 0 22px; color: var(--muted); font-size: .92rem; line-height: 1.55; }
     .card .meta { font-size: .79rem; color: var(--muted-2); display: flex; gap: 14px; flex-wrap: wrap; margin-top: 16px; }
@@ -478,7 +470,7 @@
   <main id="contenido">
     <section class="hero" id="top">
       <div class="wrap inner">
-        <span class="pill"><span class="dot"></span>1.5 «Prometeo» · Windows y Linux · Android alpha</span>
+        <span class="pill"><span class="dot"></span>1.5 «Prometeo» · Windows y Linux</span>
         <h1>Tu música suena mejor cuando es <em>tuya</em>.</h1>
         <p class="lede">
           Reproductor de escritorio escrito en Rust: abre tu biblioteca al instante, suena sin
@@ -491,7 +483,7 @@
           </a>
           <a class="btn btn-ghost" id="hero-code" href="#hecho">Ver el código</a>
         </div>
-        <p class="fineprint">Gratis y sin registro · Windows 10+ de 64 bits y Linux x86_64 · La versión de Android sigue en desarrollo: si quieres estabilidad, mejor espera a la estable.</p>
+        <p class="fineprint">Gratis y sin registro · Windows 10+ de 64 bits y Linux x86_64.</p>
       </div>
     </section>
 
@@ -502,7 +494,7 @@
             <p class="kicker">Descargas</p>
             <h2>Descárgalo y dale al play.</h2>
           </div>
-          <p>Tres builds, misma música. La versión de Windows trae yt-dlp y ffmpeg; en Linux basta el AppImage.</p>
+          <p>Dos builds, misma música. La versión de Windows trae yt-dlp y ffmpeg; en Linux basta el AppImage.</p>
         </div>
 
         <div class="cards">
@@ -523,18 +515,6 @@
             <p>AppImage o tar.gz con binario, icono y <code>.desktop</code>. Verificado con <code>--check</code>.</p>
             <a class="btn btn-primary" href="#asset-list">Ver archivos</a>
             <div class="meta"><span>Linux</span><span>x86_64</span></div>
-          </article>
-
-          <article class="card is-dev">
-            <span class="tag dev">Móvil · en desarrollo</span>
-            <h3>APOLO para Android <span class="alpha-tag">alpha</span></h3>
-            <p>
-              Primera versión de prueba: escanea tus carpetas y suena, pero aún estamos puliendo
-              el escaneo, la interfaz y los controles táctiles. <strong>Mejor esperar</strong> a la
-              versión estable si quieres un reproductor para el día a día.
-            </p>
-            <a class="btn btn-ghost" href="assets/apolo-android.apk" download>Descargar APK de prueba</a>
-            <div class="meta"><span>Android 7.0+</span><span>API 24 · 3,7 MB</span><span>Alpha, sin soporte</span></div>
           </article>
         </div>
 
@@ -557,20 +537,6 @@
           </div>
           <ul class="assets" id="asset-list" aria-label="Archivos de la versión"></ul>
         </div>
-
-        <details class="build">
-          <summary>Versión Android · 1.5.0 «Prometeo» · en desarrollo (alpha)</summary>
-          <pre><code>ESTADO: alpha / en desarrollo — no la uses como reproductor principal.
-
-APK firmado con debug keystore · targetSdk 35 · minSdk 24
-
-Cambios realizados:
-- Permiso MANAGE_EXTERNAL_STORAGE (READ_MEDIA_AUDIO no dejaba leer /sdcard/Music)
-- Escaneo de /sdcard/Music, /storage/emulated/0/Music y Download
-- Decodificación y escaneo en hilos (evita ANR con 150+ pistas)
-- Portadas: 4 por fotograma (limita el trabajo de la interfaz)
-- Fuentes del sistema: carga /system/fonts y .ttc (CJK) para canciones en otros idiomas</code></pre>
-        </details>
 
         <details class="build">
           <summary>¿Prefieres compilarlo tú?</summary>
@@ -667,10 +633,6 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
 
         <div class="tiles">
           <article class="tile">
-            <div class="cover c1"><div><strong>7.0+</strong><small>alpha</small></div></div>
-            <div class="info"><strong>APOLO en el móvil</strong><small>En desarrollo (alpha) · APK de prueba de 3,7 MB · API 24</small></div>
-          </article>
-          <article class="tile">
             <div class="cover c2"><div><strong>500</strong><small>reproducciones</small></div></div>
             <div class="info"><strong>Historial</strong><small>Se guarda con hora; repetir una pista solo la sube</small></div>
           </article>
@@ -713,7 +675,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
                 <tr><td>Sin cuenta ni inicio de sesión</td><td class="yes">✓</td><td class="no">✗</td></tr>
                 <tr><td>Sin anuncios ni telemetría</td><td class="yes">✓</td><td class="no">✗</td></tr>
                 <tr><td>YouTube Music integrado</td><td class="yes">✓</td><td class="no">✗</td></tr>
-                <tr><td>Escritorio (Android en desarrollo)</td><td class="yes">✓</td><td class="no">✗</td></tr>
+                <tr><td>Escritorio (Windows y Linux)</td><td class="yes">✓</td><td class="no">✗</td></tr>
                 <tr><td>Discord / MPRIS de serie</td><td class="yes">✓</td><td class="no">Parcial</td></tr>
                 <tr><td>Código abierto (MIT)</td><td class="yes">✓</td><td class="no">✗</td></tr>
               </tbody>
@@ -740,7 +702,6 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
               <time>2 dic 2026</time>
             </div>
             <ul>
-              <li>Android en desarrollo (alpha): ya funciona como reproductor del teléfono escaneando la carpeta de música, pero aún le falta pulido.</li>
               <li>Inicio configurable con tarjetas que se muestran, ocultan y reordenan, y ajuste de ancho.</li>
               <li>Historial de las últimas 500 reproducciones y estadísticas con tiempo escuchado.</li>
               <li>Atajos de teclado, temporizador de apagado y cola que se reordena arrastrando.</li>
@@ -911,7 +872,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
           <div class="glossary-item"><dt>Aleatorio (shuffle)</dt><dd>Reproduce las pistas en orden desordenado, sin repetir hasta que todas suenen una vez.</dd></div>
           <div class="glossary-item"><dt>Repetir (repeat)</dt><dd>Vuelve a sonar la pista actual (uno) o toda la cola (todos) al terminar.</dd></div>
           <div class="glossary-item"><dt>Ecualizador</dt><dd>Ajusta graves, medios y agudos. Incluye preajustes (rock, pop, clásico…) y control manual.</dd></div>
-          <div class="glossary-item"><dt>Volumen</dt><dd>Nivel de sonido general. En el móvil también responde a los botones del teléfono.</dd></div>
+          <div class="glossary-item"><dt>Volumen</dt><dd>Nivel de sonido general del reproductor.</dd></div>
           <div class="glossary-item"><dt>Portada</dt><dd>Imagen del álbum incrustada en el archivo o descargada de YouTube. Si no hay, APOLO genera una con las iniciales.</dd></div>
           <div class="glossary-item"><dt>Búsqueda</dt><dd>Filtra al instante por título, artista o álbum, sin distinguir tildes ni mayúsculas.</dd></div>
           <div class="glossary-item"><dt>Historial</dt><dd>Las últimas pistas que escuchaste, para volver a ellas rápido.</dd></div>
@@ -957,8 +918,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
         { name: "APOLO-1.5-windows-x86_64-solo-app.zip", size: "3,9 MB", label: "Solo la app (sin ffmpeg)", platform: "windows" },
         { name: "APOLO-1.5-x86_64.AppImage", size: "6,6 MB", label: "AppImage para Linux", platform: "linux" },
         { name: "APOLO-1.5-linux-x86_64.tar.gz", size: "6,1 MB", label: "Binario, icono y .desktop", platform: "linux" },
-        { name: "APOLO-1.5-x86_64.exe", size: "7,9 MB", label: "Ejecutable suelto de Windows", platform: "windows" },
-        { name: "apolo-android.apk", size: "3,7 MB", label: "APK para Android", platform: "android", url: "assets/apolo-android.apk" }
+        { name: "APOLO-1.5-x86_64.exe", size: "7,9 MB", label: "Ejecutable suelto de Windows", platform: "windows" }
       ]
     };
 
@@ -976,7 +936,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
     const OS = detectOS();
 
     function platformName(platform) {
-      return { windows: "Windows", linux: "Linux", mac: "macOS", android: "Android" }[platform] || "Otro";
+      return { windows: "Windows", linux: "Linux", mac: "macOS" }[platform] || "Otro";
     }
 
     function prettySize(bytes) {
@@ -986,7 +946,6 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
     }
 
     function labelFor(name) {
-      if (/\.apk$/i.test(name)) return "APK para Android";
       if (/setup\.exe$/i.test(name)) return "Instalador · recomendado";
       if (/portable\.zip$/i.test(name)) return "Portable, sin instalar";
       if (/solo-app\.zip$/i.test(name)) return "Solo la app (sin ffmpeg)";
@@ -997,7 +956,6 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
     }
 
     function platformFor(name) {
-      if (/\.apk$/i.test(name)) return "android";
       if (/\.AppImage$|\.tar\.gz$/i.test(name)) return "linux";
       return "windows";
     }
@@ -1103,7 +1061,9 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
 
         const release = await releaseResponse.json();
         const repo = repoResponse.ok ? await repoResponse.json() : null;
-        const assets = (release.assets || []).map(normalizeAsset);
+        const assets = (release.assets || [])
+          .filter((asset) => !/\.apk$/i.test(asset.name))
+          .map(normalizeAsset);
 
         if (!assets.length) throw new Error("La última release no tiene archivos");
 
