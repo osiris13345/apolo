@@ -91,3 +91,7 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+[profile.dev]
+# Sin DWARF completo: el target de debug se hinchaba a varios GB.
+debug = "line-tables-only"
