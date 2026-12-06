@@ -15,14 +15,14 @@
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="APOLO 1.5 «Prometeo», reproductor de música en Rust para Windows y Linux">
+  <meta property="og:image:alt" content="APOLO 2.0 «Deimos», reproductor de música en Rust para Windows y Linux">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@APOLO_Deb">
   <meta name="twitter:creator" content="@APOLO_Deb">
   <meta name="twitter:title" content="APOLO — reproductor de música en Rust">
   <meta name="twitter:description" content="Tu música, tus listas y YouTube Music en una sola ventana. Windows y Linux.">
   <meta name="twitter:image" content="https://osiris13345.github.io/apolo/assets/og-apolo.png">
-  <meta name="twitter:image:alt" content="APOLO 1.5 «Prometeo», reproductor de música en Rust para Windows y Linux">
+  <meta name="twitter:image:alt" content="APOLO 2.0 «Deimos», reproductor de música en Rust para Windows y Linux">
   <meta name="theme-color" content="#0a0a13">
   <link rel="canonical" href="https://osiris13345.github.io/apolo/">
   <link rel="icon" href="assets/apolo-logo-violeta.png">
@@ -453,7 +453,7 @@
       <a class="brand" href="#top">
         <img src="assets/apolo-logo-violeta.png" alt="" width="32" height="32">
         <span>APOLO</span>
-        <small>1.5 Prometeo</small>
+        <small>2.0 Deimos</small>
       </a>
       <ul class="nav-links">
         <li><a href="#descargas">Descargas</a></li>
@@ -470,7 +470,7 @@
   <main id="contenido">
     <section class="hero" id="top">
       <div class="wrap inner">
-        <span class="pill"><span class="dot"></span>1.5 «Prometeo» · Windows y Linux</span>
+        <span class="pill"><span class="dot"></span>2.0 «Deimos» · Windows y Linux</span>
         <h1>Tu música suena mejor cuando es <em>tuya</em>.</h1>
         <p class="lede">
           Reproductor de escritorio escrito en Rust: abre tu biblioteca al instante, suena sin
@@ -521,10 +521,10 @@
         <div class="dl-grid">
           <div class="dl-main">
             <div class="dl-top">
-              <span class="pill" id="rel-version">1.5.0</span>
-              <span id="rel-date">Prometeo</span>
+              <span class="pill" id="rel-version">2.0.0</span>
+              <span id="rel-date">Deimos</span>
             </div>
-            <h3 id="rel-title">APOLO 1.5 «Prometeo»</h3>
+            <h3 id="rel-title">APOLO 2.0 «Deimos»</h3>
             <p>Reproductor completo, sin registro. Elige tu plataforma y descarga el archivo que corresponde.</p>
             <p class="note" id="repo-note">
               Vista de prueba: falta indicar el repositorio en <code>const REPO</code> para que
@@ -599,32 +599,31 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
         <div class="section-head">
           <div>
             <p class="kicker">Destacado</p>
-            <h2>Lo que llegó en la 1.5.</h2>
+            <h2>Lo que llegó en la 2.0.</h2>
           </div>
           <p>Cuatro cosas concretas de esta versión, tal como están en el registro de cambios.</p>
         </div>
 
         <div class="featured-big">
           <div class="art">
-            <div class="badge-big"><b>1.5</b> Inicio configurable</div>
+            <div class="badge-big"><b>2.0</b> Deimos</div>
           </div>
           <div class="body">
             <span class="tag">Lo más grande de la versión</span>
-            <h3>Tu pantalla de inicio, a tu manera</h3>
+            <h3>SMTC, portadas y letras</h3>
             <p>
-              Inicio pasa a ser un tablero de tarjetas: Continuar escuchando, Recién agregadas,
-              Más escuchadas, Tus playlists, Álbumes, Artistas, Estadísticas, Cola actual y
-              Búsqueda rápida de YouTube Music.
+              Controles del sistema en Windows, carátulas sin distorsión, favoritos y ordenación
+              de la biblioteca, visor de letras y editor de etiquetas y carátula incrustada.
             </p>
             <ul>
-              <li>Botón «Personalizar»: mostrar u ocultar, reordenar y elegir ancho.</li>
-              <li>Se guarda al instante en <code>settings.txt</code>; las instalaciones viejas lo ignoran sin romperse.</li>
-              <li>En ventanas estrechas el tablero pasa a una sola columna.</li>
+              <li>SMTC en Windows: metadatos, play/pause, siguiente/anterior y línea de tiempo.</li>
+              <li>Portadas con Lanczos3 a 1024×1024 y miniaturas a 128 px, sin deformar.</li>
+              <li>Favoritos persistentes, ordenación por título/artista/álbum/duración y letras (.lrc/.txt o incrustadas).</li>
             </ul>
             <div class="row">
               <a class="btn btn-primary" href="#descargas">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-                Probar la 1.5
+                Probar la 2.0
               </a>
               <a class="btn btn-ghost" href="#novedades">Ver todo el changelog</a>
             </div>
@@ -698,15 +697,15 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
           <article class="release">
             <div class="ver">
               <span class="badge">Actual</span>
-              <strong>1.5.0 «Prometeo»</strong>
-              <time>2 dic 2026</time>
+              <strong>2.0.0 «Deimos»</strong>
+              <time>6 dic 2026</time>
             </div>
             <ul>
-              <li>Inicio configurable con tarjetas que se muestran, ocultan y reordenan, y ajuste de ancho.</li>
-              <li>Historial de las últimas 500 reproducciones y estadísticas con tiempo escuchado.</li>
-              <li>Atajos de teclado, temporizador de apagado y cola que se reordena arrastrando.</li>
-              <li>Selección múltiple en Biblioteca, Álbumes y Artistas; la cola se exporta a <code>.m3u</code>.</li>
-              <li>Iconos redibujados y paquetes renombrados a <code>APOLO-1.5-*</code> (Windows, AppImage, tar.gz).</li>
+              <li>SMTC en Windows: metadatos, play/pause, siguiente/anterior y línea de tiempo.</li>
+              <li>Portadas con Lanczos3 a 1024×1024 y miniaturas a 128 px, sin deformar el aspecto.</li>
+              <li>Favoritos persistentes, ordenación por título/artista/álbum/duración y visor de letras.</li>
+              <li>Editor de etiquetas y carátula incrustada con lofty.</li>
+              <li>Accesibilidad mejorada y binarios publicados para Windows y Linux.</li>
             </ul>
           </article>
           <article class="release">
@@ -739,7 +738,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
         <div class="mock" role="img" aria-label="Esquema de la ventana de APOLO: barra lateral con Inicio, Biblioteca, Álbumes, Artistas, Cola, Historial y YouTube Music; tarjetas de Inicio y barra de reproducción">
           <div class="bar">
             <div class="dots"><i></i><i></i><i></i></div>
-            <span class="title">APOLO <b>1.5.0 · Prometeo</b></span>
+            <span class="title">APOLO <b>2.0.0 · Deimos</b></span>
           </div>
           <div class="body">
             <nav class="side">
@@ -897,7 +896,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
         <a href="https://x.com/APOLO_Deb" target="_blank" rel="noopener me">X</a>
         <a id="footer-repo" href="#" target="_blank" rel="noopener" hidden>GitHub</a>
       </nav>
-      <span style="margin-left:auto">1.5 «Prometeo» · hecho con Rust</span>
+      <span style="margin-left:auto">2.0 «Deimos» · hecho con Rust</span>
     </div>
   </footer>
 
@@ -909,16 +908,13 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
     const REPO = "osiris13345/apolo";
 
     const FALLBACK = {
-      version: "1.5.0",
-      title: "APOLO 1.5 «Prometeo»",
-      date: "Prometeo",
+      version: "2.0.0",
+      title: "APOLO 2.0 «Deimos»",
+      date: "Deimos",
       assets: [
-        { name: "APOLO-1.5-windows-x86_64-setup.exe", size: "110 MB", label: "Instalador · recomendado", platform: "windows" },
-        { name: "APOLO-1.5-windows-portable.zip", size: "138 MB", label: "Portable, sin instalar", platform: "windows" },
-        { name: "APOLO-1.5-windows-x86_64-solo-app.zip", size: "3,9 MB", label: "Solo la app (sin ffmpeg)", platform: "windows" },
-        { name: "APOLO-1.5-x86_64.AppImage", size: "6,6 MB", label: "AppImage para Linux", platform: "linux" },
-        { name: "APOLO-1.5-linux-x86_64.tar.gz", size: "6,1 MB", label: "Binario, icono y .desktop", platform: "linux" },
-        { name: "APOLO-1.5-x86_64.exe", size: "7,9 MB", label: "Ejecutable suelto de Windows", platform: "windows" }
+        { name: "APOLO-2.0-windows-x86_64-setup.exe", size: "120 MB", label: "Instalador · recomendado", platform: "windows" },
+        { name: "APOLO-2.0-x86_64.AppImage", size: "6,7 MB", label: "AppImage para Linux", platform: "linux" },
+        { name: "APOLO-2.0-x86_64.exe", size: "90 MB", label: "Ejecutable suelto de Windows", platform: "windows" }
       ]
     };
 
