@@ -110,6 +110,35 @@ fn appearance_label(ui: &mut egui::Ui, text: &str, theme: &CustomTheme) {
     ui.add_space(4.0);
 }
 
+/// Botón de acción principal. Sustituye a `ui.button`, que dibuja el gris por
+/// defecto de egui y desentonaba con las cápsulas del resto de la interfaz.
+fn accent_button(ui: &mut egui::Ui, text: &str, theme: &CustomTheme) -> egui::Response {
+    let font = FontId::proportional(12.0);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, theme.text);
+    let size = Vec2::new(galley.size().x + 32.0, 30.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let hover = ui
+        .ctx()
+        .animate_bool_with_time(response.id, response.hovered(), 0.12);
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let fill = if hover > 0.01 {
+            theme.accent.gamma_multiply(1.0 + 0.10 * hover)
+        } else {
+            theme.accent
+        };
+        painter.rect_filled(rect, 9.0, fill);
+        painter.galley(
+            egui::pos2(rect.center().x - galley.size().x * 0.5, rect.center().y - galley.size().y * 0.5),
+            galley,
+            on_accent(theme),
+        );
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// Botón compacto de selección de la ventana de apariencia.
 fn appearance_chip(
     ui: &mut egui::Ui,
@@ -149,7 +178,13 @@ fn danger_chip(ui: &mut egui::Ui, text: &str) -> egui::Response {
 }
 
 /// Decodifica la foto de fondo, reduciéndola si es enorme.
-fn load_background(ctx: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
+///
+/// Devuelve la imagen nítida y una copia muy difuminada que se estira para
+/// cubrir todo el panel: así la foto completa no deja franjas a los lados.
+fn load_background(
+    ctx: &egui::Context,
+    path: &str,
+) -> Option<(egui::TextureHandle, Option<egui::TextureHandle>)> {
     let image = image::open(Path::new(path)).ok()?;
     let image = if image.width().max(image.height()) > 1600 {
         image.resize(1600, 1600, image::imageops::FilterType::Triangle)
@@ -159,11 +194,24 @@ fn load_background(ctx: &egui::Context, path: &str) -> Option<egui::TextureHandl
     let rgba = image.to_rgba8();
     let size = [rgba.width() as usize, rgba.height() as usize];
     let pixels = rgba.into_raw();
-    Some(ctx.load_texture(
+    let front = ctx.load_texture(
         "fondo",
         egui::ColorImage::from_rgba_unmultiplied(size, &pixels),
         egui::TextureOptions::LINEAR,
-    ))
+    );
+
+    // Miniatura difuminada: al escalarla pierde detalle y queda como un fondo
+    // ambiente del color de la propia foto.
+    let small = image.thumbnail(96, 96).to_rgba8();
+    let blurred = image::imageops::blur(&small, 5.0);
+    let bsize = [blurred.width() as usize, blurred.height() as usize];
+    let bpixels = blurred.into_raw();
+    let blur = ctx.load_texture(
+        "fondo-difuso",
+        egui::ColorImage::from_rgba_unmultiplied(bsize, &bpixels),
+        egui::TextureOptions::LINEAR,
+    );
+    Some((front, Some(blur)))
 }
 
 /// Qué hacer al pulsar una fila de la lista.
@@ -300,10 +348,26 @@ fn text_seed(text: &str) -> u64 {
     hash
 }
 
-/// Color pastel estable para las portadas sin imagen.
-fn cover_color(seed: u64) -> Color32 {
-    let hue = (seed % 360) as f32 / 360.0;
-    Color32::from(egui::ecolor::Hsva::new(hue, 0.38, 0.86, 1.0))
+/// Color de las portadas sin imagen: un bloque calmado del propio tema.
+///
+/// Antes era un pastel de matiz aleatoria que chocaba con el acento (un rosa
+/// salmón en una interfaz violeta). Ahora sale del respaldo del tema teñido
+/// con el acento, con una variación mínima por pista para no ver todos los
+/// huecos idénticos.
+fn cover_color(seed: u64, theme: &CustomTheme) -> Color32 {
+    let step = 0.07 + (seed % 5) as f32 * 0.025;
+    lerp_color(theme.cover_fallback, theme.accent, step)
+}
+
+/// Color legible encima del acento (texto de botones rellenos).
+fn on_accent(theme: &CustomTheme) -> Color32 {
+    let bg = theme.accent;
+    let luma = 0.299 * bg.r() as f32 + 0.587 * bg.g() as f32 + 0.114 * bg.b() as f32;
+    if luma > 150.0 {
+        Color32::from_rgb(18, 16, 28)
+    } else {
+        Color32::from_rgb(250, 250, 255)
+    }
 }
 
 fn draw_cover(
@@ -312,6 +376,7 @@ fn draw_cover(
     thumb: Option<egui::TextureId>,
     seed: u64,
     radius: f32,
+    theme: &CustomTheme,
 ) {
     match thumb {
         Some(id) => {
@@ -324,14 +389,20 @@ fn draw_cover(
         }
         None => {
             // Color plano redondeado: el rect_filled sí tiene bordes suaves.
-            painter.rect_filled(rect, radius, cover_color(seed));
+            painter.rect_filled(rect, radius, cover_color(seed, theme));
             let icon_rect =
                 Rect::from_center_size(rect.center(), Vec2::splat(rect.width() * 0.38));
+            // La nota sigue al texto del tema: en claro, el blanco desaparecía.
             paint_icon(
                 painter,
                 icon_rect,
                 Icon::MusicNote,
-                Color32::from_rgba_unmultiplied(255, 255, 255, 190),
+                Color32::from_rgba_unmultiplied(
+                    theme.text.r(),
+                    theme.text.g(),
+                    theme.text.b(),
+                    150,
+                ),
             );
         }
     }
@@ -395,6 +466,88 @@ fn hero_chips(ui: &mut egui::Ui, segments: &[&str], theme: &CustomTheme) {
     });
 }
 
+/// Relleno lateral de las píldoras del hero y hueco entre icono y rótulo.
+const PILL_PADDING: f32 = 14.0;
+const PILL_GAP: f32 = 8.0;
+/// Tamaño de icono compartido por las acciones del hero.
+const PILL_ICON: f32 = 16.0;
+
+/// Ancho que ocupa una píldora del hero con su rótulo, usando el mismo reparto
+/// que `hero_pill`. Sirve para saber si las dos acciones caben en una fila.
+fn hero_pill_width(ui: &egui::Ui, label: &str, icon_size: f32) -> f32 {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        FontId::proportional(11.5),
+        Color32::WHITE,
+    );
+    PILL_PADDING + icon_size + PILL_GAP + galley.size().x + PILL_PADDING
+}
+
+/// Alto de una línea de texto con ese tamaño de fuente.
+fn hero_line_height(ui: &egui::Ui, size: f32) -> f32 {
+    ui.painter()
+        .layout_no_wrap("Ay".to_string(), FontId::proportional(size), Color32::WHITE)
+        .size()
+        .y
+}
+
+/// Alto que necesita la columna de texto del hero (rótulo, título, datos y
+/// acciones) para un ancho de columna dado. Se mide en lugar de reservar un
+/// hueco fijo: en ventanas estrechas ese hueco dejaba decenas de píxeles
+/// vacíos al fondo de la tarjeta.
+fn hero_content_height(
+    ui: &egui::Ui,
+    subtitle: &str,
+    compact: bool,
+    column: f32,
+    gap_small: f32,
+    gap_large: f32,
+) -> f32 {
+    let title_size = if compact { 24.0 } else { 32.0 };
+    let title = hero_line_height(ui, title_size);
+    let mut height = 21.0 + gap_small + title + gap_small;
+
+    let segments: Vec<&str> = subtitle
+        .split(" · ")
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    if segments.len() >= 2 {
+        // Cápsulas de 21 px de alto, separadas 6 px y con salto de línea.
+        let mut rows = 1.0;
+        let mut x = 0.0;
+        for text in &segments {
+            let width = ui
+                .painter()
+                .layout_no_wrap(text.to_string(), FontId::proportional(10.0), Color32::WHITE)
+                .size()
+                .x
+                + 18.0;
+            let next = if x > 0.0 { x + 6.0 + width } else { width };
+            // 16 px de holgura: la fila de cápsulas dispone de algo menos de
+            // ancho que el calculado (márgenes internos del panel).
+            if x > 0.0 && next > column - 16.0 {
+                rows += 1.0;
+                x = width;
+            } else {
+                x = next;
+            }
+        }
+        height += rows * 21.0 + (rows - 1.0) * 6.0;
+    } else {
+        height += hero_line_height(ui, 11.0);
+    }
+    height += gap_large;
+
+    // Píldoras de 33 px que se envuelven con la separación del propio panel.
+    let pills = hero_pill_width(ui, "Reproducir", PILL_ICON)
+        + 8.0
+        + hero_pill_width(ui, "Aleatorio", PILL_ICON);
+    let pill_rows = if pills <= column { 1.0 } else { 2.0 };
+    height += pill_rows * 33.0 + (pill_rows - 1.0) * ui.spacing().item_spacing.y;
+    height
+}
+
 /// Botón de la cabecera con forma de píldora (icono + texto).
 fn hero_pill(
     ui: &mut egui::Ui,
@@ -422,7 +575,12 @@ fn hero_pill(
         FontId::proportional(11.5),
         text_color,
     );
-    let width = galley.size().x + 46.0;
+    // Reparto simétrico: el icono ocupa su hueco y el texto va detrás con una
+    // separación fija, así el rótulo no queda pegado al dibujo (antes el
+    // hueco dependía del tamaño del icono y «Aleatorio» salía apiñado).
+    let padding = PILL_PADDING;
+    let gap = PILL_GAP;
+    let width = padding + icon_size + gap + galley.size().x + padding;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 33.0), Sense::click());
     let hover = ui
         .ctx()
@@ -461,14 +619,17 @@ fn hero_pill(
         paint_icon(
             painter,
             Rect::from_center_size(
-                egui::pos2(rect.left() + 18.0, rect.center().y),
+                egui::pos2(rect.left() + padding + icon_size * 0.5, rect.center().y),
                 Vec2::splat(icon_size),
             ),
             icon,
             tint_color,
         );
         painter.galley(
-            egui::pos2(rect.left() + 30.0, rect.center().y - galley.size().y * 0.5),
+            egui::pos2(
+                rect.left() + padding + icon_size + gap,
+                rect.center().y - galley.size().y * 0.5,
+            ),
             galley,
             tint_color,
         );
@@ -537,6 +698,16 @@ fn ease_out(t: f32) -> f32 {
 }
 
 /// Tiempo escuchado en formato corto: «12 min», «3 h 05 min».
+/// «1 canción» / «4 canciones» y similares. Sin esto salían subtítulos
+/// como «1 artistas» o «1 reproducciones».
+fn plural(n: usize, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
+}
+
 fn fmt_listen(secs: u64) -> String {
     let minutes = secs / 60;
     if minutes < 60 {
@@ -600,7 +771,7 @@ fn mini_track_row(
             egui::pos2(rect.left() + 15.0, rect.center().y),
             Vec2::splat(26.0),
         );
-        draw_cover(painter, cover, row.thumb, row.seed, 7.0);
+        draw_cover(painter, cover, row.thumb, row.seed, 7.0, theme);
 
         let text_left = rect.left() + 34.0;
         let duration_right = rect.right() - 4.0;
@@ -725,7 +896,7 @@ fn album_tile(
             );
         }
         let cover = Rect::from_min_size(rect.min + Vec2::new(4.0, 4.0), Vec2::splat(54.0));
-        draw_cover(painter, cover, thumb, seed, 9.0);
+        draw_cover(painter, cover, thumb, seed, 9.0, theme);
         let clipped = painter.with_clip_rect(Rect::from_min_max(
             egui::pos2(cover.right() + 8.0, rect.top()),
             egui::pos2(rect.right(), rect.bottom()),
@@ -1054,7 +1225,7 @@ impl App {
                         ui.add_space(6.0);
                         if super::icon_button(
                             ui,
-                            Icon::Palette,
+                            Icon::Sliders,
                             20.0,
                             if self.appearance_window {
                                 self.theme.accent
@@ -1194,7 +1365,7 @@ impl App {
                                 if active || hover > 0.01 {
                                     painter.rect_filled(
                                         rect,
-                                        8.0,
+                                        9.0,
                                         if active {
                                             self.theme.accent.gamma_multiply(0.18)
                                         } else {
@@ -1270,8 +1441,12 @@ impl App {
 
                         ui.add_space(6.0);
                         egui::Frame::new()
-                            .fill(self.theme.background)
-                            .corner_radius(egui::CornerRadius::same(10))
+                            .fill(self.theme.card_background)
+                            .stroke(egui::Stroke::new(
+                                1.0_f32,
+                                self.theme.text.gamma_multiply(0.20),
+                            ))
+                            .corner_radius(egui::CornerRadius::same(9))
                             .inner_margin(egui::Margin::symmetric(8, 4))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
@@ -1318,44 +1493,73 @@ impl App {
                             );
                         });
                         ui.add_space(4.0);
-                        if ui.button("Escanear carpetas").clicked() {
+                        if appearance_chip(
+                            ui,
+                            "Escanear carpetas",
+                            false,
+                            self.theme.accent,
+                            &self.theme,
+                        )
+                        .clicked()
+                        {
                             actions.push(Action::ScanDefault);
                         }
-                        let response = ui.add(
-                            egui::TextEdit::singleline(&mut self.path_input)
-                                .hint_text("Ruta de una carpeta…")
-                                .desired_width(f32::INFINITY),
-                        );
-                        let enter = response.lost_focus()
-                            && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        if enter && !self.path_input.trim().is_empty() {
-                            actions.push(Action::AddFolder(self.path_input.clone()));
-                            self.path_input.clear();
-                        }
+                        ui.add_space(4.0);
+                        // Las funciones de mantenimiento (ruta manual y reparación
+                        // de títulos de YouTube) se ocultan tras «Más» para no
+                        // ensuciar la sidebar.
+                        ui.collapsing("Más", |ui| {
+                            let response = egui::Frame::new()
+                                .fill(self.theme.card_background)
+                                .stroke(egui::Stroke::new(
+                                    1.0_f32,
+                                    self.theme.text.gamma_multiply(0.20),
+                                ))
+                                .corner_radius(egui::CornerRadius::same(9))
+                                .inner_margin(egui::Margin::symmetric(9, 5))
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.path_input)
+                                            .hint_text("Ruta de una carpeta…")
+                                            .desired_width(f32::INFINITY)
+                                            .frame(false),
+                                    )
+                                })
+                                .inner;
+                            let enter = response.lost_focus()
+                                && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            if enter && !self.path_input.trim().is_empty() {
+                                actions.push(Action::AddFolder(self.path_input.clone()));
+                                self.path_input.clear();
+                            }
 
-                        ui.add_space(6.0);
-                        if self.repair_rx.is_some() {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Reparando {}/{}",
-                                        self.repair_done, self.repair_total
-                                    ))
-                                    .size(10.0)
-                                    .color(self.theme.text_secondary),
-                                );
-                            });
-                        } else if super::yt::AVAILABLE
-                            && ui
-                                .add_enabled(
-                                    self.yt_ok,
-                                    egui::Button::new("Reparar títulos de YouTube"),
+                            ui.add_space(4.0);
+                            if self.repair_rx.is_some() {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Reparando {}/{}",
+                                            self.repair_done, self.repair_total
+                                        ))
+                                        .size(10.0)
+                                        .color(self.theme.text_secondary),
+                                    );
+                                });
+                            } else if super::yt::AVAILABLE
+                                && self.yt_ok
+                                && appearance_chip(
+                                    ui,
+                                    "Reparar títulos de YouTube",
+                                    false,
+                                    self.theme.text,
+                                    &self.theme,
                                 )
                                 .clicked()
-                        {
-                            actions.push(Action::RepairYtTitles);
-                        }
+                            {
+                                actions.push(Action::RepairYtTitles);
+                            }
+                        });
 
                         if !self.audio_ok {
                             ui.add_space(6.0);
@@ -1434,7 +1638,7 @@ impl App {
                     |ui| {
                         let (cover_rect, _) =
                             ui.allocate_exact_size(Vec2::splat(54.0), Sense::hover());
-                        draw_cover(ui.painter(), cover_rect, cover, seed, 11.0);
+                        draw_cover(ui.painter(), cover_rect, cover, seed, 11.0, &self.theme);
                         ui.add_space(11.0);
                         ui.vertical(|ui| {
                             ui.horizontal(|ui| {
@@ -1630,51 +1834,34 @@ impl App {
                             actions.push(Action::ToggleShuffle);
                         }
 
-                        // Temporizador de apagado: muestra cuánto queda al pasar
-                        // el ratón y abre la ventana con las opciones.
+                        // Menú ⋯: temporizador y ecualizador (los menos usados)
+                        // se agrupan para no saturar la barra inferior.
                         let sleep_left = self
                             .sleep_at
                             .map(|at| at.saturating_duration_since(Instant::now()));
-                        if super::icon_button(
-                            ui,
-                            Icon::Clock,
-                            20.0,
-                            if sleep_left.is_some() {
-                                self.theme.accent
-                            } else {
-                                self.theme.text_secondary
-                            },
-                            sleep_left.is_some(),
-                        )
-                        .on_hover_text(match sleep_left {
-                            Some(left) => format!(
-                                "Temporizador: quedan {} · clic para cambiar",
-                                fmt_time(left.as_secs_f64())
-                            ),
-                            None => String::from("Temporizador de apagado"),
-                        })
-                        .clicked()
-                        {
-                            self.sleep_window = !self.sleep_window;
-                        }
-
                         let eq_on = self.eq.lock().unwrap_or_else(|e| e.into_inner()).enabled;
-                        if super::icon_button(
-                            ui,
-                            Icon::Equalizer,
-                            20.0,
-                            if eq_on {
-                                self.theme.accent
-                            } else {
-                                self.theme.text_secondary
-                            },
-                            eq_on,
-                        )
-                        .on_hover_text("Ecualizador y fundido cruzado")
-                        .clicked()
-                        {
-                            self.eq_window = !self.eq_window;
-                        }
+                        let menu_color = if sleep_left.is_some() || eq_on {
+                            self.theme.accent
+                        } else {
+                            self.theme.text_secondary
+                        };
+                        ui.menu_button(egui::RichText::new("⋯").color(menu_color), |ui| {
+                            let timer_label = match sleep_left {
+                                Some(left) => format!(
+                                    "Temporizador: quedan {} · clic para cambiar",
+                                    fmt_time(left.as_secs_f64())
+                                ),
+                                None => String::from("Temporizador de apagado"),
+                            };
+                            if ui.button(timer_label).clicked() {
+                                self.sleep_window = !self.sleep_window;
+                                ui.close();
+                            }
+                            if ui.button("Ecualizador y fundido cruzado").clicked() {
+                                self.eq_window = !self.eq_window;
+                                ui.close();
+                            }
+                        });
                     },
                 );
             });
@@ -1735,7 +1922,7 @@ impl App {
     }
 
     /// Cabecera con portada grande, título y acciones.
-    fn hero<F>(
+    fn hero_inner<F>(
         &self,
         ui: &mut egui::Ui,
         kicker: &str,
@@ -1745,6 +1932,7 @@ impl App {
         seed: u64,
         primary: F,
         enabled: bool,
+        compact: bool,
         actions: &mut Vec<Action>,
     ) where
         F: Fn() -> Action,
@@ -1754,18 +1942,44 @@ impl App {
         // necesitan el ancho que se lleva.
         let cover_size = if width < MOBILE_MAX_WIDTH {
             (width * 0.34).clamp(84.0, 150.0)
+        } else if compact {
+            (self.theme.cover_size * 0.72).round().max(80.0)
         } else {
             self.theme.cover_size
         };
         let light = self.settings.kind.is_light();
         // En el móvil los botones se envuelven en dos filas: la tarjeta crece
-        // para que no queden colgando fuera del borde.
-        let extra = if width < MOBILE_MAX_WIDTH { 118.0 } else { 64.0 };
+        // para que no queden colgando fuera del borde. En la versión compacta
+        // la columna de texto conserva rótulo, título, datos y acciones, así
+        // que necesita casi el mismo hueco vertical que la tarjeta normal
+        // (con 44 las píldoras se salían por debajo del borde).
+        // La cabecera compacta aprieta el ritmo vertical en lugar de recortar
+        // contenido: así conserva rótulo, datos y acciones dentro del borde.
+        let (gap_small, gap_large, pad_y) = if compact {
+            (6.0, 10.0, 14.0)
+        } else {
+            (8.0, 12.0, 20.0)
+        };
+        // El alto sale del contenido medido (los datos y las acciones pueden
+        // ocupar una o dos filas) más un margen, en vez de un hueco fijo: con
+        // la densidad compacta la portada se encoge y las píldoras acababan
+        // saliéndose por debajo del borde de la tarjeta.
+        let column = (width - 44.0) - cover_size - (self.theme.spacing + 14.0);
+        let content = hero_content_height(ui, subtitle, compact, column, gap_small, gap_large);
+        let extra = if width < MOBILE_MAX_WIDTH {
+            (content + 2.0 * pad_y + 21.0 - cover_size).max(0.0)
+        } else {
+            // En escritorio se conserva el aire de siempre como mínimo.
+            let base = if compact { 88.0 } else { 64.0 };
+            (content + 2.0 * pad_y + 18.0 - cover_size).max(base)
+        };
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, cover_size + extra), Sense::hover());
         // En temas claros, el acento se aclara hacia blanco: oscurecerlo deja
         // un degradado grisáceo que rompe con el resto de la paleta.
         let glow = if light {
-            super::tint(self.theme.accent, 0.78)
+            // Antes: 0.78 hacia blanco dejaba el hero lavado y casi invisible.
+            // 0.50 conserva el violeta/azul del acento sin perder la suavidad.
+            super::tint(self.theme.accent, 0.50)
         } else {
             self.theme.accent.gamma_multiply(0.38)
         };
@@ -1792,7 +2006,7 @@ impl App {
             );
         }
 
-        let inner = rect.shrink2(Vec2::new(22.0, 20.0));
+        let inner = rect.shrink2(Vec2::new(22.0, pad_y));
         ui.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(inner)
@@ -1806,11 +2020,15 @@ impl App {
                     cover_size * 0.66,
                     self.theme.accent.gamma_multiply(0.10),
                 );
-                ui.painter().rect_filled(
-                    cover_rect.translate(Vec2::new(0.0, 6.0)),
-                    18.0,
-                    Color32::from_black_alpha(if light { 26 } else { 70 }),
-                );
+                // La sombra solo tiene sentido bajo una portada real: con el
+                // respaldo plano se veía como un segundo cuadrado desplazado.
+                if cover.is_some() {
+                    ui.painter().rect_filled(
+                        cover_rect.translate(Vec2::new(0.0, 6.0)),
+                        16.0,
+                        Color32::from_black_alpha(if light { 26 } else { 70 }),
+                    );
+                }
                 match cover {
                     Some(id) => {
                         // Se coloca en el rectángulo ya reservado (con `ui.add`
@@ -1822,7 +2040,7 @@ impl App {
                                 .fit_to_exact_size(size),
                         );
                     }
-                    None => draw_cover(ui.painter(), cover_rect, None, seed, 16.0),
+                    None => draw_cover(ui.painter(), cover_rect, None, seed, 16.0, &self.theme),
                 }
                 ui.painter().rect_stroke(
                     cover_rect,
@@ -1834,9 +2052,9 @@ impl App {
                 ui.add_space(self.theme.spacing + 14.0);
                 ui.vertical(|ui| {
                     hero_kicker(ui, kicker, &self.theme);
-                    ui.add_space(8.0);
-                    ui.label(RichText::new(title).size(32.0).strong());
-                    ui.add_space(8.0);
+                    ui.add_space(gap_small);
+                    ui.label(RichText::new(title).size(if compact { 24.0 } else { 32.0 }).strong());
+                    ui.add_space(gap_small);
                     // Los subtítulos con «·» son datos: cada uno en su cápsula.
                     let segments: Vec<&str> = subtitle
                         .split(" · ")
@@ -1852,10 +2070,16 @@ impl App {
                                 .color(self.theme.text_secondary),
                         );
                     }
-                    ui.add_space(12.0);
+                    ui.add_space(gap_large);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         ui.add_enabled_ui(enabled, |ui| {
+                            // Sin nada que reproducir, los botones desactivados
+                            // se veian como un borrón: mejor no dibujarlos y
+                            // dejar el aviso de la lista vacía.
+                            if !enabled {
+                                return;
+                            }
                             if hero_pill(
                                 ui,
                                 "Reproducir",
@@ -1864,29 +2088,24 @@ impl App {
                                 self.theme.background,
                                 true,
                                 enabled,
-                                14.0,
+                                PILL_ICON,
                             )
                             .on_hover_text("Reproducir")
                             .clicked()
                             {
                                 actions.push(primary());
                             }
-                            // En claro, el rosa de acento es demasiado pálido
-                            // sobre el fondo blanco: se oscurece el delineado.
-                            let random_accent = if light {
-                                self.theme.accent_secondary.gamma_multiply(0.70)
-                            } else {
-                                self.theme.accent_secondary
-                            };
+                            // Secundaria neutra: el segundo color de la paleta
+                            // (rosa junto a violeta) parecía otro producto.
                             if hero_pill(
                                 ui,
                                 "Aleatorio",
                                 Icon::Shuffle,
-                                random_accent,
+                                self.theme.text,
                                 self.theme.background,
                                 false,
                                 enabled,
-                                19.0,
+                                PILL_ICON,
                             )
                             .on_hover_text("Reproducir en aleatorio")
                             .clicked()
@@ -1903,6 +2122,45 @@ impl App {
         );
 
         ui.add_space(self.theme.spacing + 4.0);
+    }
+
+    // Atajos para no tocar las firmas de las llamadas existentes (móvil incluido).
+    fn hero<F>(
+        &self,
+        ui: &mut egui::Ui,
+        kicker: &str,
+        title: &str,
+        subtitle: &str,
+        cover: Option<egui::TextureId>,
+        seed: u64,
+        primary: F,
+        enabled: bool,
+        actions: &mut Vec<Action>,
+    ) where
+        F: Fn() -> Action,
+    {
+        self.hero_inner(
+            ui, kicker, title, subtitle, cover, seed, primary, enabled, false, actions,
+        )
+    }
+
+    fn hero_compact<F>(
+        &self,
+        ui: &mut egui::Ui,
+        kicker: &str,
+        title: &str,
+        subtitle: &str,
+        cover: Option<egui::TextureId>,
+        seed: u64,
+        primary: F,
+        enabled: bool,
+        actions: &mut Vec<Action>,
+    ) where
+        F: Fn() -> Action,
+    {
+        self.hero_inner(
+            ui, kicker, title, subtitle, cover, seed, primary, enabled, true, actions,
+        )
     }
 
     // -- Inicio --------------------------------------------------------------
@@ -1933,8 +2191,10 @@ impl App {
             String::from("Tu música recién agregada y lo que más suena")
         } else {
             format!(
-                "{total} canciones · {} artistas · {plays_total} reproducciones",
-                artists.len()
+                "{} · {} · {}",
+                plural(total, "canción", "canciones"),
+                plural(artists.len(), "artista", "artistas"),
+                plural(plays_total as usize, "reproducción", "reproducciones")
             )
         };
         self.hero(
@@ -1957,8 +2217,8 @@ impl App {
                         .size(12.5)
                         .color(self.theme.text_secondary),
                 );
-                ui.add_space(6.0);
-                if ui.button("Escanear carpetas").clicked() {
+                ui.add_space(10.0);
+                if accent_button(ui, "Escanear carpetas", &self.theme).clicked() {
                     actions.push(Action::ScanDefault);
                 }
             });
@@ -2293,7 +2553,7 @@ impl App {
                         ui.horizontal(|ui| {
                             let (cover, _) =
                                 ui.allocate_exact_size(Vec2::splat(88.0), Sense::hover());
-                            draw_cover(ui.painter(), cover, thumb, seed, 13.0);
+                            draw_cover(ui.painter(), cover, thumb, seed, 13.0, &self.theme);
                             ui.add_space(14.0);
                             // Se reserva el ancho del botón para que en media
                             // tarjeta el play no quede fuera.
@@ -2487,7 +2747,7 @@ impl App {
                             &self.theme,
                             Icon::Playlist,
                             &playlist.name,
-                            &format!("{} pistas", playlist.paths.len()),
+                            &plural(playlist.paths.len(), "pista", "pistas"),
                             Action::OpenPlaylist(index),
                             actions,
                         );
@@ -2728,7 +2988,7 @@ impl App {
         let subtitle = if total == 0 {
             String::from("Aún no has reproducido nada")
         } else {
-            format!("{total} pistas · últimas escuchas")
+            format!("{} · últimas escuchas", plural(total, "pista", "pistas"))
         };
         self.hero(
             ui,
@@ -2775,8 +3035,8 @@ impl App {
         });
 
         let subtitle = format!(
-            "{} canciones · {}",
-            self.st.library.len(),
+            "{} · {}",
+            plural(self.st.library.len(), "canción", "canciones"),
             fmt_time(total)
         );
         let title = if self.filter.trim().is_empty() {
@@ -2807,8 +3067,8 @@ impl App {
                         .size(13.0)
                         .color(self.theme.text_secondary),
                 );
-                ui.add_space(6.0);
-                if ui.button("Escanear carpetas").clicked() {
+                ui.add_space(10.0);
+                if accent_button(ui, "Escanear carpetas", &self.theme).clicked() {
                     actions.push(Action::ScanDefault);
                 }
             });
@@ -2868,7 +3128,11 @@ impl App {
         }
 
         let cover = rows.first().and_then(|row| row.thumb);
-        let subtitle = format!("{} pistas · {}", rows.len(), fmt_time(total));
+        let subtitle = format!(
+            "{} · {}",
+            plural(rows.len(), "pista", "pistas"),
+            fmt_time(total)
+        );
         let enabled = !rows.is_empty();
         if ui
             .horizontal(|ui| {
@@ -2924,9 +3188,13 @@ impl App {
         let total: f64 = rows.iter().map(|row| row.secs).sum();
 
         let cover = self.st.cover.as_ref().map(|texture| texture.id());
-        let subtitle = format!("{} pistas · {}", rows.len(), fmt_time(total));
+        let subtitle = format!(
+            "{} · {}",
+            plural(rows.len(), "pista", "pistas"),
+            fmt_time(total)
+        );
         let enabled = !rows.is_empty();
-        self.hero(
+        self.hero_compact(
             ui,
             "COLA DE REPRODUCCIÓN",
             "Lo que sigue",
@@ -2952,30 +3220,45 @@ impl App {
             return;
         }
 
-        ui.horizontal(|ui| {
-            let width = (ui.available_width() - 290.0).max(120.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.m3u_input)
-                    .hint_text("Ruta de la lista (.m3u)…")
-                    .desired_width(width),
-            );
+        // En estrecho (móvil) la fila no cabe: el campo se lleva todo el ancho,
+        // los botones pasan a una fila propia y la ayuda larga desaparece.
+        let narrow = ui.available_width() < 600.0;
+        egui::Frame::new()
+            .fill(self.theme.card_background)
+            .stroke(egui::Stroke::new(
+                1.0_f32,
+                self.theme.text.gamma_multiply(0.20),
+            ))
+            .corner_radius(egui::CornerRadius::same(9))
+            .inner_margin(egui::Margin::symmetric(10, 5))
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.m3u_input)
+                        .hint_text("Ruta de la lista (.m3u)…")
+                        .desired_width(f32::INFINITY)
+                        .frame(false),
+                );
+            });
+        ui.horizontal_wrapped(|ui| {
             if appearance_chip(ui, "Guardar M3U", false, self.theme.accent, &self.theme).clicked() {
                 actions.push(Action::ExportM3u(self.m3u_input.clone()));
             }
             if appearance_chip(ui, "Añadir M3U", false, self.theme.accent, &self.theme).clicked() {
                 actions.push(Action::ImportM3u(self.m3u_input.clone()));
             }
-            if appearance_chip(ui, "Vaciar cola", false, self.theme.accent, &self.theme).clicked() {
+            if danger_chip(ui, "Vaciar cola").clicked() {
                 actions.push(Action::ClearQueue);
             }
         });
-        ui.label(
-            RichText::new(
-                "«Guardar M3U» exporta la cola; «Añadir M3U» suma a la cola las pistas de una lista (también vale .m3u8).",
-            )
-            .size(9.0)
-            .color(self.theme.text_secondary),
-        );
+        if !narrow {
+            ui.label(
+                RichText::new(
+                    "«Guardar M3U» exporta la cola; «Añadir M3U» suma a la cola las pistas de una lista (también vale .m3u8).",
+                )
+                .size(9.0)
+                .color(self.theme.text_secondary),
+            );
+        }
         ui.add_space(8.0);
         self.track_list(ui, &rows, actions);
     }
@@ -3088,7 +3371,11 @@ impl App {
             let width = (ui.available_width() - 190.0).max(160.0);
             egui::Frame::new()
                 .fill(self.theme.card_background)
-                .corner_radius(egui::CornerRadius::same(12))
+                .stroke(egui::Stroke::new(
+                    1.0_f32,
+                    self.theme.text.gamma_multiply(0.20),
+                ))
+                .corner_radius(egui::CornerRadius::same(9))
                 .inner_margin(egui::Margin::symmetric(10, 4))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -3107,12 +3394,8 @@ impl App {
                         }
                     });
                 });
-            if ui
-                .add_enabled(
-                    !self.search_input.trim().is_empty(),
-                    egui::Button::new("Buscar"),
-                )
-                .clicked()
+            if !self.search_input.trim().is_empty()
+                && accent_button(ui, "Buscar", &self.theme).clicked()
             {
                 actions.push(Action::SearchYt);
             }
@@ -3124,16 +3407,24 @@ impl App {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let width = (ui.available_width() - 190.0).max(160.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.import_input)
-                    .hint_text("Enlace de playlist o álbum…")
-                    .desired_width(width),
-            );
+            egui::Frame::new()
+                .fill(self.theme.card_background)
+                .stroke(egui::Stroke::new(
+                    1.0_f32,
+                    self.theme.text.gamma_multiply(0.20),
+                ))
+                .corner_radius(egui::CornerRadius::same(9))
+                .inner_margin(egui::Margin::symmetric(10, 4))
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.import_input)
+                            .hint_text("Enlace de playlist o álbum…")
+                            .desired_width(width)
+                            .frame(false),
+                    );
+                });
             let can_import = self.import_rx.is_none() && !self.import_input.trim().is_empty();
-            if ui
-                .add_enabled(can_import, egui::Button::new("Importar"))
-                .clicked()
-            {
+            if can_import && accent_button(ui, "Importar", &self.theme).clicked() {
                 actions.push(Action::ImportYt);
             }
             if self.import_rx.is_some() {
@@ -3148,6 +3439,41 @@ impl App {
                 );
             }
         });
+
+        // Descargas en curso y en espera, para saber qué se está bajando.
+        if let Some(current) = self.downloading.clone() {
+            let pending = self.download_queue.len();
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(
+                    RichText::new(format!("Descargando «{}»…", current.title))
+                        .size(11.0)
+                        .color(self.theme.accent),
+                );
+                if pending > 0 {
+                    ui.label(
+                        RichText::new(format!("· {pending} en espera"))
+                            .size(10.5)
+                            .color(self.theme.text_secondary),
+                    );
+                }
+            });
+            for result in self.download_queue.iter().take(4) {
+                ui.label(
+                    RichText::new(format!("• {}", result.title))
+                        .size(10.5)
+                        .color(self.theme.text_secondary),
+                );
+            }
+            if pending > 4 {
+                ui.label(
+                    RichText::new(format!("• y {} más en espera", pending - 4))
+                        .size(10.5)
+                        .color(self.theme.text_secondary),
+                );
+            }
+        }
 
         ui.add_space(12.0);
 
@@ -3388,6 +3714,7 @@ impl App {
                             self.thumb_of(indices),
                             self.seed_of(indices),
                             10.0,
+                            &self.theme,
                         );
                         if hover > 0.05 {
                             let center = egui::pos2(
@@ -3454,7 +3781,11 @@ impl App {
             ui,
             "ÁLBUMES",
             "Tus álbumes",
-            &format!("{} álbumes · {}", groups.len(), fmt_time(total_secs)),
+            &format!(
+                "{} · {}",
+                plural(groups.len(), "álbum", "álbumes"),
+                fmt_time(total_secs)
+            ),
             cover,
             seed,
             || Action::PlayCollection(all.clone()),
@@ -3478,7 +3809,7 @@ impl App {
             .artist_groups()
             .into_iter()
             .map(|(name, indices)| {
-                let subtitle = format!("{} canciones", indices.len());
+                let subtitle = plural(indices.len(), "canción", "canciones");
                 (name, subtitle, indices)
             })
             .collect();
@@ -3490,7 +3821,7 @@ impl App {
             ui,
             "ARTISTAS",
             "Tus artistas",
-            &format!("{} artistas", groups.len()),
+            &plural(groups.len(), "artista", "artistas"),
             cover,
             seed,
             || Action::PlayCollection(all.clone()),
@@ -3512,7 +3843,15 @@ impl App {
     fn ui_album_detail(&mut self, ui: &mut egui::Ui, album: &str, actions: &mut Vec<Action>) {
         let mut remove_album = false;
         ui.horizontal(|ui| {
-            if ui.button("Volver a álbumes").clicked() {
+            if appearance_chip(
+                ui,
+                "‹ Volver a álbumes",
+                false,
+                self.theme.text,
+                &self.theme,
+            )
+            .clicked()
+            {
                 actions.push(Action::SetView(View::Albums));
             }
             if danger_chip(ui, "Quitar álbum").clicked() {
@@ -3556,7 +3895,11 @@ impl App {
             ui,
             "ÁLBUM",
             album,
-            &format!("{artist} · {} pistas · {}", rows.len(), fmt_time(total)),
+            &format!(
+                "{artist} · {} · {}",
+                plural(rows.len(), "pista", "pistas"),
+                fmt_time(total)
+            ),
             cover,
             seed,
             || Action::PlayCollection(indices.clone()),
@@ -3581,7 +3924,15 @@ impl App {
     }
 
     fn ui_artist_detail(&mut self, ui: &mut egui::Ui, artist: &str, actions: &mut Vec<Action>) {
-        if ui.button("Volver a artistas").clicked() {
+        if appearance_chip(
+            ui,
+            "‹ Volver a artistas",
+            false,
+            self.theme.text,
+            &self.theme,
+        )
+        .clicked()
+        {
             actions.push(Action::SetView(View::Artists));
         }
         ui.add_space(8.0);
@@ -3625,8 +3976,8 @@ impl App {
             "ARTISTA",
             artist,
             &format!(
-                "{} canciones · {albums} álbumes · {}",
-                rows.len(),
+                "{} · {albums} álbumes · {}",
+                plural(rows.len(), "canción", "canciones"),
                 fmt_time(total)
             ),
             cover,
@@ -4029,7 +4380,8 @@ impl App {
         self.sleep_window = open;
     }
 
-    /// Pinta la foto elegida detrás del contenido, recortada para llenar el panel.
+    /// Pinta la foto elegida detrás del contenido, entera y centrada: si no
+    /// cuadra con el panel, los laterales quedan sin pintar (se ve el tema).
     fn paint_background(&self, ui: &egui::Ui) {
         let Some(texture) = self.bg_texture.as_ref() else {
             return;
@@ -4039,9 +4391,23 @@ impl App {
         if rect.width() < 2.0 || rect.height() < 2.0 || size.x < 1.0 || size.y < 1.0 {
             return;
         }
-        let scale = (rect.width() / size.x).max(rect.height() / size.y);
-        let target = Rect::from_center_size(rect.center(), size * scale);
         let alpha = (self.settings.background_opacity.clamp(0.05, 1.0) * 255.0) as u8;
+        // Detrás, la copia difuminada cubre todo el panel (sin franjas).
+        if let Some(blur) = self.bg_blur.as_ref() {
+            let bsize = blur.size_vec2();
+            if bsize.x >= 1.0 && bsize.y >= 1.0 {
+                let bscale = (rect.width() / bsize.x).max(rect.height() / bsize.y);
+                let brect = Rect::from_center_size(rect.center(), bsize * bscale);
+                ui.painter().image(
+                    blur.id(),
+                    brect,
+                    Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    Color32::from_white_alpha(alpha),
+                );
+            }
+        }
+        let scale = (rect.width() / size.x).min(rect.height() / size.y);
+        let target = Rect::from_center_size(rect.center(), size * scale);
         ui.painter().image(
             texture.id(),
             target,
@@ -4057,15 +4423,15 @@ impl App {
             return;
         }
         self.bg_loaded = wanted.clone();
-        self.bg_texture = match wanted {
+        (self.bg_texture, self.bg_blur) = match wanted {
             Some(path) => match load_background(ctx, &path) {
-                Some(texture) => Some(texture),
+                Some((front, blur)) => (Some(front), blur),
                 None => {
                     self.status = Some(String::from("No se pudo abrir la imagen de fondo."));
-                    None
+                    (None, None)
                 }
             },
-            None => None,
+            None => (None, None),
         };
     }
 
@@ -4292,7 +4658,7 @@ impl App {
                     egui::pos2(rect.left() + 62.0, rect.center().y),
                     Vec2::splat(38.0),
                 );
-                draw_cover(painter, cover_rect, row.thumb, row.seed, 10.0);
+                draw_cover(painter, cover_rect, row.thumb, row.seed, 10.0, &self.theme);
 
                 let title_color = if is_current {
                     self.theme.accent
