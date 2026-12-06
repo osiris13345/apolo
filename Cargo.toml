@@ -3,75 +3,15 @@ name = "music-player"
 version = "1.5.0"
 edition = "2021"
 
-# Android carga la app como biblioteca nativa (`android_main`), así que hace
-# falta un `cdylib`; el `rlib` es el que enlaza el binario de escritorio.
-[lib]
-name = "music_player"
-crate-type = ["cdylib", "rlib"]
-
-# Datos que `cargo apk` mete en el AndroidManifest.xml.
-[package.metadata.android]
-package = "com.osiris13345.apolo2"
-label = "APOLO"
-build_targets = ["aarch64-linux-android"]
-android_manifest_path = "android-res/AndroidManifest.xml"
-resources = "android-res/res"
-
-[package.metadata.android.application]
-icon = "@mipmap/ic_launcher"
-label = "APOLO"
-
-# Versiones de SDK: van en su propia tabla (si se ponen sueltas se ignoran y
-# cargo-apk usa target 30, que no está instalado).
-[package.metadata.android.sdk]
-min_sdk_version = 24
-target_sdk_version = 35
-
-# Leer la música del teléfono. Android 11+ solo deja escanear `/sdcard/Music`
-# por ruta con el acceso a todos los archivos (se concede en Ajustes); antes de
-# Android 11 basta con el permiso de almacenamiento normal.
-[[package.metadata.android.uses_permission]]
-name = "android.permission.MANAGE_EXTERNAL_STORAGE"
-
-[[package.metadata.android.uses_permission]]
-name = "android.permission.READ_EXTERNAL_STORAGE"
-max_sdk_version = 29
-
-# Firma de release con el keystore de depuración (el usuario solo firma así).
-[package.metadata.android.signing.release]
-path = "/home/angel/.android/debug.keystore"
-keystore_password = "android"
-key_alias = "androiddebugkey"
-key_password = "android"
-
 [dependencies]
 egui = "0.33"
+eframe = "0.33"
 rodio = "0.19"
 symphonia = { version = "0.5", features = ["default", "mp3", "ogg", "flac", "wav", "aac", "isomp4"] }
 lofty = "0.24"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
-
-# Escritorio: eframe con sus features de siempre y atajos multimedia globales
-# (X11 en Linux, Win32 en Windows; en Android no hay atajos de sistema).
-[target.'cfg(not(target_os = "android"))'.dependencies]
-eframe = "0.33"
+# Atajos multimedia globales (X11 en Linux, Win32 en Windows).
 global-hotkey = "0.10.0"
-
-# Android: la ventana la aporta una actividad nativa de winit, así que eframe va
-# sin `accesskit` (solo es compatible con `android-game-activity`) y se declara
-# winit aparte para poder nombrar `AndroidApp` en `android_main`.
-[target.'cfg(target_os = "android")'.dependencies]
-eframe = { version = "0.33", default-features = false, features = [
-    "default_fonts",
-    "glow",
-    "android-native-activity",
-] }
-winit = { version = "0.30", default-features = false, features = [
-    "android-native-activity",
-] }
-# Ya viene con winit; se declara para hablar con la actividad (insets del
-# sistema y acceso a la música del teléfono).
-jni = "0.21"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
@@ -79,9 +19,9 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-# MPRIS (D-Bus) es solo para Linux/Unix de escritorio: ni Windows ni Android
-# tienen bus de sesión, y Android también cuenta como unix.
-[target.'cfg(all(unix, not(target_os = "android")))'.dependencies]
+# MPRIS (D-Bus) es solo para Linux/Unix de escritorio: Windows no tiene bus de
+# sesión.
+[target.'cfg(unix)'.dependencies]
 mpris-server = "0.11.0"
 zruntime = { version = "0.2.4", features = ["helper"] }
 async-channel = "2.5.0"

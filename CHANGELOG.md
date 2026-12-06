@@ -1,5 +1,11 @@
 # Cambios de APOLO
 
+## 2.0.0 «Deimos» (en preparación)
+
+### Plataformas
+
+- APOLO Mobile se descontinúa: se retira todo el código Android (interfaz móvil, puente JNI, almacenamiento del teléfono, empaquetado e iconos) y la app queda solo para Windows y Linux.
+
 ## 1.5.0 «Prometeo»
 
 ### Identidad

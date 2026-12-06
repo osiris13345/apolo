@@ -11,33 +11,22 @@
 //!   `CustomTheme::light` o crea el tuyo propio).
 //! - Distribución de los widgets: `App::ui_custom`.
 
-// MPRIS usa D-Bus: existe en Linux/Unix de escritorio, pero no en Android (que
-// también es unix, por eso se excluye a mano).
-#[cfg(all(unix, not(target_os = "android")))]
+// MPRIS usa D-Bus, que existe en Linux/Unix de escritorio.
+#[cfg(unix)]
 mod mpris;
-// En Windows y Android no hay D-Bus/MPRIS: se usa un stub con la misma
-// interfaz.
-#[cfg(any(not(unix), target_os = "android"))]
+// En Windows no hay D-Bus/MPRIS: se usa un stub con la misma interfaz.
+#[cfg(not(unix))]
 #[path = "mpris_stub.rs"]
 mod mpris;
-// Discord Rich Presence va por el socket IPC de Discord de escritorio: en
-// Android el módulo no se compila.
-#[cfg(not(target_os = "android"))]
+// Discord Rich Presence va por el socket IPC de Discord de escritorio.
 mod discord;
 mod ui;
-// YouTube Music necesita yt-dlp, un binario externo que Android no deja
-// ejecutar: en móvil se compila un stub sin procesos ni descargas.
-#[cfg(not(target_os = "android"))]
-mod yt;
-#[cfg(target_os = "android")]
-#[path = "yt_stub.rs"]
+// YouTube Music necesita yt-dlp, un binario externo.
 mod yt;
 
 use eframe::egui;
 use egui::{Align2, Color32, FontId, Sense, Vec2};
-#[cfg(not(target_os = "android"))]
 use global_hotkey::hotkey::{Code, HotKey};
-#[cfg(not(target_os = "android"))]
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use lofty::prelude::*;
 use rodio::{OutputStream, OutputStreamHandle, Sink};
@@ -1666,34 +1655,8 @@ fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-#[cfg(target_os = "android")]
-mod android_insets;
-#[cfg(target_os = "android")]
-mod android_storage;
-#[cfg(target_os = "android")]
-mod android_sys;
-
-/// Carpeta privada de la app en Android (`.../files`). La fija `android_main`
-/// al arrancar, porque en Android no existen `$HOME` ni `$XDG_*`.
-#[cfg(target_os = "android")]
-static ANDROID_FILES_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-
-#[cfg(target_os = "android")]
-fn android_files_dir() -> PathBuf {
-    ANDROID_FILES_DIR
-        .get()
-        .cloned()
-        .unwrap_or_else(std::env::temp_dir)
-}
-
-/// Carpeta de datos en Android: dentro de la carpeta privada de la app.
-#[cfg(target_os = "android")]
-fn data_dir() -> PathBuf {
-    android_files_dir().join("music-player")
-}
-
 /// Carpeta de datos (`~/.local/share/music-player` o `%APPDATA%\music-player`).
-#[cfg(all(not(windows), not(target_os = "android")))]
+#[cfg(not(windows))]
 fn data_dir() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -1711,15 +1674,8 @@ fn data_dir() -> PathBuf {
         .join("music-player")
 }
 
-/// Carpeta de configuración en Android: los ajustes viven junto a los datos.
-#[cfg(target_os = "android")]
-#[cfg_attr(target_os = "android", allow(dead_code))]
-fn config_root() -> Option<PathBuf> {
-    Some(android_files_dir())
-}
-
 /// Carpeta de configuración (`~/.config` o `%APPDATA%`).
-#[cfg(all(not(windows), not(target_os = "android")))]
+#[cfg(not(windows))]
 fn config_root() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -2029,15 +1985,8 @@ fn yt_dlp_available() -> bool {
     yt::installed()
 }
 
-/// Carpeta de caché de las pistas de YouTube (m4a). En Android no se usa
-/// (no hay descargas), pero las rutas siguen compilando.
-#[cfg(target_os = "android")]
-fn yt_cache_dir() -> PathBuf {
-    data_dir().join("yt")
-}
-
 /// Carpeta de caché de las pistas de YouTube (m4a).
-#[cfg(all(not(windows), not(target_os = "android")))]
+#[cfg(not(windows))]
 fn yt_cache_dir() -> PathBuf {
     std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
@@ -2264,7 +2213,6 @@ fn yt_metadata(video_id: &str) -> Option<(String, String)> {
 // desarrolladores). La actividad se construye en un hilo aparte para que la
 // interfaz no se bloquee si Discord está cerrado.
 
-#[cfg_attr(target_os = "android", allow(dead_code))]
 #[derive(Clone)]
 enum PresenceCmd {
     Playing {
@@ -2283,7 +2231,6 @@ enum PresenceCmd {
 }
 
 /// Estado de la conexión con Discord, para mostrarlo en la interfaz.
-#[cfg_attr(target_os = "android", allow(dead_code))]
 #[derive(Clone, PartialEq, Eq)]
 enum PresenceStatus {
     Disabled,
@@ -2298,7 +2245,6 @@ enum PresenceStatus {
 /// último recurso, el ID integrado al compilar con `APOLO_DISCORD_CLIENT_ID`.
 /// Así una compilación oficial puede traer la actividad activada sin que el
 /// usuario configure nada, pero el archivo siempre manda.
-#[cfg(not(target_os = "android"))]
 fn discord_client_id() -> Option<String> {
     if let Ok(id) = std::env::var("DISCORD_CLIENT_ID") {
         let id = id.trim().to_string();
@@ -2331,7 +2277,6 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-#[cfg(not(target_os = "android"))]
 fn presence_state(artist: &str, album: &str) -> String {
     if album.is_empty() || album == artist {
         artist.to_string()
@@ -2340,7 +2285,6 @@ fn presence_state(artist: &str, album: &str) -> String {
     }
 }
 
-#[cfg(not(target_os = "android"))]
 fn spawn_presence_worker(
     client_id: String,
     status: Sender<PresenceStatus>,
@@ -2674,7 +2618,7 @@ impl PlayerState {
 
         // Decodificar una canción entera tarda segundos: se hace en un hilo
         // aparte y la reproducción arranca al llegar (en el móvil bloqueaba la
-        // interfaz y Android mostraba «no responde»).
+        // interfaz dejaba de responder).
         let _ = handle;
         self.play_gen += 1;
         let generation = self.play_gen;
@@ -2899,7 +2843,6 @@ impl PlayerState {
 // compartir el mismo código de la interfaz.
 #[cfg_attr(not(unix), allow(dead_code))]
 #[derive(Clone)]
-#[cfg_attr(target_os = "android", allow(dead_code))]
 enum Action {
     ScanDefault,
     AddFolder(String),
@@ -3008,24 +2951,8 @@ enum View {
     History,
 }
 
-/// Pestaña activa de la barra inferior del layout móvil.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum MobileTab {
-    Inicio,
-    Biblioteca,
-    Cola,
-    Ajustes,
-}
-
 /// Gestor de las teclas multimedia del teclado.
-///
-/// En Android no existen los atajos globales: el tipo queda como marcador
-/// vacío y `setup_media_keys` nunca devuelve uno.
-#[cfg(not(target_os = "android"))]
 type MediaKeyManager = GlobalHotKeyManager;
-#[cfg_attr(target_os = "android", allow(dead_code))]
-#[cfg(target_os = "android")]
-struct MediaKeyManager;
 
 pub struct App {
     theme: CustomTheme,
@@ -3076,14 +3003,12 @@ pub struct App {
     new_playlist_name: String,
     /// Sección visible en el panel central.
     view: View,
-    /// Pestaña de la barra inferior; solo la usa el layout móvil.
-    mobile_tab: MobileTab,
     /// Texto del buscador superior.
     filter: String,
     /// Miniaturas ya decodificadas (`None` si la portada no se pudo leer).
     thumbs: std::collections::HashMap<PathBuf, Option<egui::TextureHandle>>,
     /// Canal del hilo que escanea las carpetas de música (tarda con muchas
-    /// pistas y en Android bloqueaba la interfaz).
+    /// pistas y bloqueaba la interfaz).
     scan_rx: Option<Receiver<Vec<LibraryEntry>>>,
     /// Canal del hilo que repara títulos de YouTube (mientras trabaja).
     repair_rx: Option<Receiver<RepairMsg>>,
@@ -3198,7 +3123,7 @@ impl LoopMode {
 }
 
 /// Carpetas y familias de fuentes del sistema que se usan como respaldo.
-#[cfg(all(unix, not(target_os = "android")))]
+#[cfg(unix)]
 fn system_font_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     for family in [
@@ -3261,60 +3186,6 @@ fn system_font_paths() -> Vec<PathBuf> {
     .collect()
 }
 
-#[cfg(target_os = "android")]
-fn system_font_paths() -> Vec<PathBuf> {
-    // Android no tiene fontconfig ni las rutas de Linux: las fuentes del
-    // sistema viven en `/system/fonts`. Se cargan todas las que cubren
-    // caracteres no latinos, filtrando pesos duplicados (bold/italic/…) que
-    // no aportan glyphs nuevos y solo consumen memoria.
-    let mut paths = Vec::new();
-    let Ok(entries) = std::fs::read_dir("/system/fonts") else {
-        return paths;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_lowercase();
-        if !(name.ends_with(".ttf") || name.ends_with(".otf") || name.ends_with(".ttc")) {
-            continue;
-        }
-        if name.contains("bold")
-            || name.contains("italic")
-            || name.contains("medium")
-            || name.contains("light")
-            || name.contains("thin")
-            || name.contains("black")
-            || name.contains("condensed")
-            || name.contains("semibold")
-            || name.contains("heavy")
-            || name.contains("ultra")
-        {
-            continue;
-        }
-        if let Ok(meta) = std::fs::metadata(&path) {
-            if meta.len() > 25 * 1024 * 1024 {
-                continue;
-            }
-        }
-        paths.push(path);
-    }
-    // Primero las Noto (cubren la mayoría de alfabetos) para que el fallback
-    // las pruebe antes que el resto.
-    paths.sort_by(|a, b| {
-        let an = a.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
-        let bn = b.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
-        let anoto = an.starts_with("noto");
-        let bnoto = bn.starts_with("noto");
-        bnoto.cmp(&anoto).then_with(|| an.cmp(&bn))
-    });
-    paths
-}
 
 /// Añade fuentes del sistema como último recurso para que los títulos con
 /// alfabetos no latinos (chino, japonés, coreano, árabe, símbolos…) no
@@ -3339,13 +3210,7 @@ fn install_fallback_fonts(ctx: &egui::Context) {
         if !ok {
             continue;
         }
-        #[cfg(target_os = "android")]
-        let is_ttc = bytes.get(..4) == Some(b"ttcf");
-        // En Android las colecciones .ttc (p. ej. NotoSansCJK) traen varios
-        // idiomas en índices distintos; se cargan todos para cubrir CJK.
-        #[cfg(target_os = "android")]
-        let indices: Vec<u32> = if is_ttc { vec![0, 1, 2, 3] } else { vec![0] };
-        #[cfg(not(target_os = "android"))]
+        // De las colecciones .ttc se carga la primera cara.
         let indices: Vec<u32> = vec![0];
         for index in indices {
             if !seen.insert((path.clone(), index)) {
@@ -3442,20 +3307,13 @@ impl App {
         let (hotkeys, hotkey_actions) = Self::setup_media_keys(cc.egui_ctx.clone());
         let mpris = mpris::Mpris::spawn(hotkey_actions.clone(), cc.egui_ctx.clone());
 
-        // Discord Rich Presence: solo en escritorio (ver `mod discord`).
-        #[cfg(not(target_os = "android"))]
+        // Discord Rich Presence (ver `mod discord`).
         let mut presence_status_rx = None;
-        #[cfg(not(target_os = "android"))]
         let presence = discord_client_id().map(|id| {
             let (status_tx, status_rx) = std::sync::mpsc::channel();
             presence_status_rx = Some(status_rx);
             spawn_presence_worker(id, status_tx)
         });
-        #[cfg(target_os = "android")]
-        let (presence, presence_status_rx): (
-            Option<Sender<PresenceCmd>>,
-            Option<Receiver<PresenceStatus>>,
-        ) = (None, None);
         let presence_status = if presence.is_some() {
             PresenceStatus::Connecting
         } else {
@@ -3511,7 +3369,6 @@ impl App {
             new_playlist_name: String::new(),
             // La app abre en Inicio, con lo recién agregado y lo más escuchado.
             view: View::Home,
-            mobile_tab: MobileTab::Inicio,
             filter: String::new(),
             thumbs: std::collections::HashMap::new(),
             scan_rx: None,
@@ -3736,43 +3593,21 @@ impl App {
 
     /// Carpetas que se escanean con el botón principal.
     fn default_folders() -> Vec<PathBuf> {
-        // En Android no hay `$HOME` ni un directorio de trabajo útil: la música
-        // está en las carpetas públicas y en la privada de la app.
-        #[cfg(target_os = "android")]
-        let dirs = {
-            let mut dirs = vec![data_dir()];
-            dirs.extend(android_storage::music_dirs());
-            dirs
-        };
-
-        #[cfg(not(target_os = "android"))]
-        let dirs = {
-            let mut dirs = Vec::new();
-            if let Ok(cwd) = std::env::current_dir() {
-                dirs.push(cwd.join("music"));
-                dirs.push(cwd);
-            }
-            if let Some(home) = home_dir() {
-                dirs.push(home.join("Music"));
-                dirs.push(home.join("music"));
-            }
-            dirs
-        };
+        let mut dirs = Vec::new();
+        if let Ok(cwd) = std::env::current_dir() {
+            dirs.push(cwd.join("music"));
+            dirs.push(cwd);
+        }
+        if let Some(home) = home_dir() {
+            dirs.push(home.join("Music"));
+            dirs.push(home.join("music"));
+        }
         dirs
     }
 
     fn apply(&mut self, action: Action) {
         match action {
             Action::ScanDefault => {
-                // Sin acceso a los archivos solo se ve la carpeta privada, así
-                // que pulsar el botón aprovecha para pedirlo.
-                #[cfg(target_os = "android")]
-                if !android_storage::concedido() {
-                    android_storage::solicitar();
-                    self.status = Some(String::from(
-                        "Concede «Acceso a todos los archivos» para leer la música del teléfono.",
-                    ));
-                }
                 self.scan_folders();
             }
             Action::AddFolder(path) => {
@@ -4330,8 +4165,6 @@ impl App {
     ///
     /// El gestor avisa del evento desde su propio hilo: ahí se guarda la acción
     /// y se pide repintar, para que funcione aunque la ventana esté minimizada.
-    /// Solo escritorio: Android no tiene atajos de sistema.
-    #[cfg(not(target_os = "android"))]
     fn setup_media_keys(
         ctx: egui::Context,
     ) -> (Option<MediaKeyManager>, Arc<Mutex<Vec<Action>>>) {
@@ -4369,14 +4202,6 @@ impl App {
             }
         }));
         (Some(manager), pending)
-    }
-
-    /// En Android no hay atajos globales: la cola de acciones queda vacía.
-    #[cfg(target_os = "android")]
-    fn setup_media_keys(
-        _ctx: egui::Context,
-    ) -> (Option<MediaKeyManager>, Arc<Mutex<Vec<Action>>>) {
-        (None, Arc::new(Mutex::new(Vec::new())))
     }
 
     /// Acciones pedidas por las teclas multimedia (aunque la ventana no tenga foco).
@@ -6030,7 +5855,6 @@ fn run_check() -> Result<(), String> {
         }
         None => println!("OMITIDO: yt-dlp (no instalado; la app puede descargarlo)"),
     }
-    #[cfg(not(target_os = "android"))]
     {
         if !yt::looks_outdated("ERROR: Sign in to confirm you’re not a bot") {
             return Err(String::from(
@@ -6044,8 +5868,6 @@ fn run_check() -> Result<(), String> {
         }
         println!("OK yt-dlp: errores de versión vieja detectados");
     }
-    #[cfg(target_os = "android")]
-    println!("OMITIDO: yt-dlp (YouTube Music no existe en Android)");
 
     // 4. YouTube (solo búsqueda; descargar tarda y gasta red).
     if yt_dlp_available() {
@@ -6376,7 +6198,7 @@ fn run_check() -> Result<(), String> {
     println!("OK búsqueda: «cancion», «JOSÉ» y «nandu» encuentran «Canción», «José» y «Ñandú»");
 
     // 5f. MPRIS: anunciarse en el bus de sesión (si lo hay).
-    if cfg!(any(not(unix), target_os = "android")) {
+    if cfg!(not(unix)) {
         println!("OMITIDO: MPRIS (solo existe en Linux de escritorio)");
     } else if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
         println!("OMITIDO: MPRIS (sin bus de sesión)");
@@ -6432,7 +6254,6 @@ fn run_check() -> Result<(), String> {
     }
 
     // 7. Discord Rich Presence (solo se informa de la configuración).
-    #[cfg(not(target_os = "android"))]
     {
         match discord_client_id() {
             Some(_) => println!("Discord: client id configurado (actividad activa)"),
@@ -6441,21 +6262,11 @@ fn run_check() -> Result<(), String> {
             ),
         }
     }
-    #[cfg(target_os = "android")]
-    println!("OMITIDO: Discord (no existe en Android)");
 
     Ok(())
 }
 
-/// En Android no hay Discord de escritorio, así que la prueba no aplica.
-#[cfg(target_os = "android")]
-fn run_discord_test() -> i32 {
-    println!("Discord Rich Presence no existe en Android");
-    1
-}
-
 /// Conecta con Discord y mantiene una actividad de prueba unos segundos.
-#[cfg(not(target_os = "android"))]
 fn run_discord_test() -> i32 {
     let Some(id) = discord_client_id() else {
         println!(
@@ -6517,8 +6328,7 @@ fn hide_console_if_gui() {
     }
 }
 
-/// Arranque de escritorio: lo llama `main.rs`. En Android la entrada es
-/// `android_main`, al final del archivo.
+/// Arranque de la aplicación: lo llama `main.rs`.
 pub fn run_desktop() -> eframe::Result<()> {
     #[cfg(windows)]
     hide_console_if_gui();
@@ -6572,28 +6382,3 @@ pub fn run_desktop() -> eframe::Result<()> {
     )
 }
 
-/// Entrada de Android: la actividad nativa (winit) llama a este símbolo, porque
-/// un APK no ejecuta `main`. Aprovecha para fijar la carpeta privada de datos,
-/// que es lo único que Android no comparte con el escritorio.
-#[cfg(target_os = "android")]
-#[unsafe(no_mangle)]
-pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
-    if let Some(dir) = app.internal_data_path() {
-        let _ = ANDROID_FILES_DIR.set(dir);
-    }
-    android_sys::init(&app);
-
-    let app_title = format!("APOLO {APP_VERSION} · {APP_CODENAME}");
-    let options = eframe::NativeOptions {
-        android_app: Some(app),
-        ..Default::default()
-    };
-
-    if let Err(err) = eframe::run_native(
-        &app_title,
-        options,
-        Box::new(|cc| Ok(Box::new(App::new(cc)))),
-    ) {
-        eprintln!("APOLO no pudo arrancar: {err}");
-    }
-}

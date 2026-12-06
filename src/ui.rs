@@ -11,13 +11,10 @@ use egui::{Align, Align2, Color32, FontId, Rect, RichText, Sense, Vec2};
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-mod mobile;
+/// Por debajo de este ancho lógico la cabecera pasa a una sola columna.
+const NARROW_MAX_WIDTH: f32 = 700.0;
 
-/// Por debajo de este ancho lógico la ventana es un móvil y se usa una sola
-/// columna con barra inferior.
-const MOBILE_MAX_WIDTH: f32 = 700.0;
-
-/// Chips de tema: los comparten la ventana de apariencia y los ajustes del móvil.
+/// Chips de tema de la ventana de apariencia.
 fn theme_chips(
     ui: &mut egui::Ui,
     theme: &CustomTheme,
@@ -51,7 +48,7 @@ fn density_chips(
     });
 }
 
-/// Paleta de acentos: la usan la ventana de apariencia y los ajustes del móvil.
+/// Paleta de acentos de la ventana de apariencia.
 fn accent_swatches(
     ui: &mut egui::Ui,
     theme: &CustomTheme,
@@ -79,29 +76,6 @@ fn accent_swatches(
             }
         }
     });
-}
-
-/// Márgenes del sistema (barra de estado y de gestos) en puntos lógicos. Android
-/// 15 dibuja a pantalla completa, así que la app deja libre esa franja.
-fn safe_insets(ctx: &egui::Context) -> (f32, f32) {
-    #[cfg(target_os = "android")]
-    {
-        match super::android_insets::insets() {
-            Some((top, bottom)) => {
-                let ppp = ctx.pixels_per_point().max(1.0);
-                (top as f32 / ppp, bottom as f32 / ppp)
-            }
-            None => {
-                ctx.request_repaint();
-                (0.0, 0.0)
-            }
-        }
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = ctx;
-        (0.0, 0.0)
-    }
 }
 
 /// Rótulo pequeño de sección de la ventana de apariencia.
@@ -1067,24 +1041,7 @@ fn mini_equalizer(painter: &egui::Painter, rect: Rect, color: Color32, time: f32
 impl App {
     pub(crate) fn ui_shell(&mut self, ctx: &egui::Context) -> Vec<Action> {
         let mut actions = Vec::new();
-        // En Android hace falta acceso a los archivos del teléfono; en cuanto se
-        // concede se escanea sola la primera vez.
-        #[cfg(target_os = "android")]
-        if crate::android_storage::concedido()
-            && crate::android_storage::pedir_escaneo_inicial()
-        {
-            actions.push(Action::ScanDefault);
-        }
-        // Botón atrás de Android: vuelve a la raíz de la pestaña.
-        if ctx.content_rect().width() < MOBILE_MAX_WIDTH
-            && ctx.input(|i| i.key_pressed(egui::Key::BrowserBack))
-        {
-            self.go_back();
-        }
         self.ensure_thumbs(ctx);
-        if self.ui_mobile(ctx, &mut actions) {
-            return actions;
-        }
         self.ui_top_bar(ctx, &mut actions);
         // La barra de reproducción va antes que el panel lateral para ocupar
         // todo el ancho de la ventana, como en el diseño de referencia.
@@ -1109,8 +1066,8 @@ impl App {
             .collect();
 
         // Decodificar portadas cuesta: se hacen unas pocas por fotograma para
-        // no congelar la interfaz (con 156 pistas en el móvil tardaba tanto que
-        // Android mostraba «no responde»).
+        // no congelar la interfaz (con 156 pistas tardaba tanto que la ventana
+        // dejaba de responder).
         const POR_FOTOGRAMA: usize = 4;
         if pending.len() > POR_FOTOGRAMA {
             ctx.request_repaint();
@@ -1940,7 +1897,7 @@ impl App {
         let width = ui.available_width();
         // En una columna estrecha la portada se encoge: el texto y los botones
         // necesitan el ancho que se lleva.
-        let cover_size = if width < MOBILE_MAX_WIDTH {
+        let cover_size = if width < NARROW_MAX_WIDTH {
             (width * 0.34).clamp(84.0, 150.0)
         } else if compact {
             (self.theme.cover_size * 0.72).round().max(80.0)
@@ -1948,7 +1905,7 @@ impl App {
             self.theme.cover_size
         };
         let light = self.settings.kind.is_light();
-        // En el móvil los botones se envuelven en dos filas: la tarjeta crece
+        // En ventanas estrechas los botones se envuelven en dos filas: la tarjeta crece
         // para que no queden colgando fuera del borde. En la versión compacta
         // la columna de texto conserva rótulo, título, datos y acciones, así
         // que necesita casi el mismo hueco vertical que la tarjeta normal
@@ -1966,7 +1923,7 @@ impl App {
         // saliéndose por debajo del borde de la tarjeta.
         let column = (width - 44.0) - cover_size - (self.theme.spacing + 14.0);
         let content = hero_content_height(ui, subtitle, compact, column, gap_small, gap_large);
-        let extra = if width < MOBILE_MAX_WIDTH {
+        let extra = if width < NARROW_MAX_WIDTH {
             (content + 2.0 * pad_y + 21.0 - cover_size).max(0.0)
         } else {
             // En escritorio se conserva el aire de siempre como mínimo.

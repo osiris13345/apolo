@@ -2074,13 +2074,11 @@ dependencies = [
  "egui",
  "global-hotkey",
  "image",
- "jni 0.21.1",
  "lofty",
  "mpris-server",
  "rodio",
  "symphonia",
  "windows-sys 0.59.0",
- "winit",
  "zruntime",
 ]
 

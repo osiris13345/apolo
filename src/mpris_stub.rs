@@ -1,8 +1,8 @@
-//! Stub de MPRIS para Windows y Android.
+//! Stub de MPRIS para Windows.
 //!
 //! MPRIS usa D-Bus, que solo existe en Linux/Unix de escritorio. Este módulo
 //! mantiene la misma interfaz que `mpris.rs` para que `main.rs` no necesite
-//! ramas en cada llamada: donde no hay bus (Windows, Android) la integración
+//! ramas en cada llamada: donde no hay bus (Windows) la integración
 //! con el reproductor del sistema simplemente no está disponible y el resto de
 //! la app funciona igual.
 
@@ -31,7 +31,7 @@ pub struct Snapshot {
     pub loop_mode: LoopMode,
 }
 
-/// Mango sin hilo: en Windows y Android nunca hay reproductor MPRIS.
+/// Mango sin hilo: en Windows nunca hay reproductor MPRIS.
 pub struct Mpris;
 
 impl Mpris {
