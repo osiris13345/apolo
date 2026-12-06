@@ -6,8 +6,8 @@
 //! escritorio, con un botón «‹ Atrás» para volver.
 
 use super::{
-    accent_swatches, appearance_chip, density_chips, draw_cover, path_seed, safe_insets,
-    seek_bar, theme_chips, TrackRow, MOBILE_MAX_WIDTH,
+    accent_button, accent_swatches, appearance_chip, density_chips, draw_cover, path_seed,
+    safe_insets, seek_bar, theme_chips, TrackRow, MOBILE_MAX_WIDTH,
 };
 use crate::{
     fmt_time, icon_button_at, play_button_at, Action, App, CustomTheme, Icon, MobileTab, View,
@@ -168,7 +168,7 @@ impl App {
             (MobileTab::Inicio, Icon::Home, "Inicio"),
             (MobileTab::Biblioteca, Icon::Library, "Biblioteca"),
             (MobileTab::Cola, Icon::Queue, "Cola"),
-            (MobileTab::Ajustes, Icon::Palette, "Ajustes"),
+            (MobileTab::Ajustes, Icon::Sliders, "Ajustes"),
         ];
         let width = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::hover());
@@ -238,7 +238,7 @@ impl App {
                 .layout(egui::Layout::left_to_right(Align::Center)),
             |ui| {
                 let (cover_rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
-                draw_cover(ui.painter(), cover_rect, info.cover, info.seed, 9.0);
+                draw_cover(ui.painter(), cover_rect, info.cover, info.seed, 9.0, &self.theme);
                 ui.add_space(10.0);
 
                 let text_width = (ui.available_width() - 128.0).max(30.0);
@@ -378,16 +378,8 @@ impl App {
                         .size(12.0)
                         .color(self.theme.text_secondary),
                 );
-                ui.add_space(6.0);
-                if appearance_chip(
-                    ui,
-                    "Escanear carpetas",
-                    false,
-                    self.theme.accent,
-                    &self.theme,
-                )
-                .clicked()
-                {
+                ui.add_space(10.0);
+                if accent_button(ui, "Escanear carpetas", &self.theme).clicked() {
                     actions.push(Action::ScanDefault);
                 }
             });
@@ -444,7 +436,7 @@ impl App {
                 .layout(egui::Layout::left_to_right(Align::Center)),
             |ui| {
                 let (cover_rect, _) = ui.allocate_exact_size(Vec2::splat(80.0), Sense::hover());
-                draw_cover(ui.painter(), cover_rect, info.cover, info.seed, 14.0);
+                draw_cover(ui.painter(), cover_rect, info.cover, info.seed, 14.0, &self.theme);
                 ui.add_space(14.0);
 
                 ui.allocate_ui_with_layout(
@@ -712,8 +704,7 @@ impl App {
                     .color(self.theme.text_secondary),
             );
             ui.add_space(6.0);
-            if appearance_chip(ui, "Escanear carpetas", false, self.theme.accent, &self.theme)
-                .clicked()
+            if accent_button(ui, "Escanear carpetas", &self.theme).clicked()
             {
                 actions.push(Action::ScanDefault);
             }
@@ -731,7 +722,7 @@ impl App {
         let size = ui.available_width().min(280.0);
         ui.vertical_centered(|ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-            draw_cover(ui.painter(), rect, info.cover, info.seed, 18.0);
+            draw_cover(ui.painter(), rect, info.cover, info.seed, 18.0, &self.theme);
             ui.add_space(16.0);
             ui.add(egui::Label::new(RichText::new(&info.title).size(19.0).strong()).truncate());
             let mut subtitle = info.artist.clone();
@@ -1022,6 +1013,7 @@ fn poster(
             cover,
             seed,
             14.0,
+            theme,
         );
         line(
             &painter,
@@ -1073,6 +1065,7 @@ fn track_row(
         thumb,
         seed,
         10.0,
+        theme,
     );
 
     let right = rect.right() - 10.0;

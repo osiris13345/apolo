@@ -120,7 +120,7 @@ impl CustomTheme {
             background: Color32::from_rgb(244, 245, 250),
             card_background: Color32::from_rgb(255, 255, 255),
             text: Color32::from_rgb(23, 26, 36),
-            text_secondary: Color32::from_rgb(97, 102, 124),
+            text_secondary: Color32::from_rgb(74, 79, 102),
             accent: Color32::from_rgb(109, 91, 208),
             accent_secondary: Color32::from_rgb(212, 87, 143),
             surface: Color32::from_rgb(255, 255, 255),
@@ -1179,14 +1179,12 @@ enum Icon {
     ArrowDown,
     Disc,
     Person,
-    Equalizer,
-    Palette,
+    Sliders,
     Home,
     History,
     Trend,
     Chart,
     Playlist,
-    Clock,
 }
 
 impl Icon {
@@ -1450,14 +1448,6 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: Colo
             }
             painter.add(egui::Shape::line(arc, stroke));
         }
-        Icon::Equalizer => {
-            // Rieles tenues y mandos grandes: a 20 px se leía como tres barras.
-            let rail = egui::Stroke::new(stroke.width, stroke.color.gamma_multiply(0.58));
-            for (x, level) in [(0.24_f32, 0.34_f32), (0.50, 0.72), (0.76, 0.26)] {
-                painter.line_segment([ip(rect, x, 0.10), ip(rect, x, 0.90)], rail);
-                painter.circle_filled(ip(rect, x, level), rect.width() * 0.15, color);
-            }
-        }
         Icon::History => {
             painter.circle_stroke(rect.center(), rect.width() * 0.36, stroke);
             fill(vec![
@@ -1491,16 +1481,13 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: Colo
             painter.line_segment([ip(rect, 0.38, 0.78), ip(rect, 0.38, 0.30)], stroke);
             painter.line_segment([ip(rect, 0.38, 0.30), ip(rect, 0.56, 0.36)], stroke);
         }
-        Icon::Palette => {
-            painter.circle_stroke(rect.center(), rect.width() * 0.36, stroke);
-            for (x, y) in [(0.38_f32, 0.40_f32), (0.62, 0.40), (0.50, 0.64)] {
-                painter.circle_filled(ip(rect, x, y), rect.width() * 0.07, color);
+        Icon::Sliders => {
+            // Ajustes: tres raíles con su mando. La paleta anterior (un círculo
+            // con tres puntos) se leía como una cara sonriente a 20 px.
+            for (y, x) in [(0.26_f32, 0.68_f32), (0.50, 0.38), (0.74, 0.60)] {
+                painter.line_segment([ip(rect, 0.12, y), ip(rect, 0.88, y)], stroke);
+                painter.circle_filled(ip(rect, x, y), rect.width() * 0.11, color);
             }
-        }
-        Icon::Clock => {
-            painter.circle_stroke(rect.center(), rect.width() * 0.36, stroke);
-            painter.line_segment([rect.center(), ip(rect, 0.50, 0.28)], stroke);
-            painter.line_segment([rect.center(), ip(rect, 0.68, 0.60)], stroke);
         }
     }
 }
@@ -3061,13 +3048,18 @@ pub struct App {
     search_input: String,
     search_results: Vec<SearchResult>,
     search_rx: Option<Receiver<Result<Vec<SearchResult>, String>>>,
-    downloading: Option<String>,
+    /// Descarga en curso, si hay alguna.
+    downloading: Option<SearchResult>,
+    /// Descargas pedidas que esperan su turno (se hacen una tras otra).
+    download_queue: std::collections::VecDeque<SearchResult>,
     download_rx: Option<Receiver<Result<(SearchResult, PathBuf), String>>>,
     /// Enlace de playlist/álbum a importar.
     import_input: String,
     import_rx: Option<Receiver<ImportMsg>>,
     import_total: usize,
     import_done: usize,
+    /// Pistas de la importación en curso que no se pudieron descargar.
+    import_errors: usize,
     /// Último aviso o error (búsqueda, descarga, reproducción).
     status: Option<String>,
     /// Canal al hilo que habla con Discord (None si no hay client id).
@@ -3129,6 +3121,8 @@ pub struct App {
     bg_input: String,
     /// Foto de fondo ya decodificada y la ruta de la que salió.
     bg_texture: Option<egui::TextureHandle>,
+    /// Copia difuminada de la foto, para rellenar los laterales del panel.
+    bg_blur: Option<egui::TextureHandle>,
     bg_loaded: Option<String>,
     /// Colores sacados de la foto para el tema (si está activado).
     image_palette: Option<ImagePalette>,
@@ -3497,11 +3491,13 @@ impl App {
             search_results: Vec::new(),
             search_rx: None,
             downloading: None,
+            download_queue: std::collections::VecDeque::new(),
             download_rx: None,
             import_input: String::new(),
             import_rx: None,
             import_total: 0,
             import_done: 0,
+            import_errors: 0,
             status: None,
             presence,
             presence_status,
@@ -3538,6 +3534,7 @@ impl App {
             confirm: None,
             bg_input,
             bg_texture: None,
+            bg_blur: None,
             bg_loaded: None,
             image_palette,
             logo,
@@ -4894,35 +4891,61 @@ impl App {
         }
     }
 
-    /// Reproduce un resultado de búsqueda; lo descarga si aún no está en caché.
+    /// Pide un resultado de búsqueda: lo descarga (o reutiliza el archivo ya
+    /// cacheado) y lo añade a la cola, sin empezar a reproducirlo. Si ya hay
+    /// descargas, la petición espera su turno en vez de perderse.
     fn play_yt(&mut self, index: usize) {
         let Some(result) = self.search_results.get(index).cloned() else {
             return;
         };
+        let title = result.title.clone();
 
-        // Si ya está en la cola, se reproduce sin volver a descargar.
-        let existing = self
+        // Ya descargada antes: se registra en la cola y no se vuelve a bajar.
+        if let Some(path) = self
             .st
-            .queue
+            .library
             .iter()
-            .position(|&lib| self.st.library[lib].yt_id.as_deref() == Some(result.id.as_str()));
-        if let Some(queue_idx) = existing {
-            self.st.start_track(queue_idx, 0.0);
+            .find(|entry| entry.yt_id.as_deref() == Some(result.id.as_str()))
+            .map(|entry| entry.path.clone())
+        {
+            self.register_yt_track(result, path);
+            self.status = Some(format!("«{title}» ya estaba descargada y se añadió a la cola."));
             return;
         }
 
-        let path = yt_cache_path(&result.id);
-        if path.is_file() {
-            self.add_yt_track(result, path);
-            return;
-        }
-        if self.downloading.is_some() {
-            self.status = Some(String::from("Ya hay una descarga en curso, espera a que termine."));
+        let cached = yt_cache_path(&result.id);
+        if cached.is_file() {
+            self.register_yt_track(result, cached);
+            self.status = Some(format!("«{title}» añadida a la cola."));
             return;
         }
 
-        self.status = None;
-        self.downloading = Some(result.title.clone());
+        let already_queued = self
+            .downloading
+            .as_ref()
+            .map(|current| current.id == result.id)
+            .unwrap_or(false)
+            || self.download_queue.iter().any(|item| item.id == result.id);
+        if already_queued {
+            self.status = Some(format!("«{title}» ya está en la cola de descargas."));
+            return;
+        }
+
+        self.download_queue.push_back(result);
+        self.status = Some(format!("«{title}» en cola para descargar…"));
+        self.start_next_download();
+    }
+
+    /// Lanza la siguiente descarga pendiente si no hay ninguna en curso.
+    fn start_next_download(&mut self) {
+        if self.download_rx.is_some() {
+            return;
+        }
+        let Some(result) = self.download_queue.pop_front() else {
+            return;
+        };
+        self.status = Some(format!("Descargando «{}»…", result.title));
+        self.downloading = Some(result.clone());
 
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = self.ctx.clone();
@@ -4942,25 +4965,24 @@ impl App {
             Ok(Ok((result, path))) => {
                 self.download_rx = None;
                 self.downloading = None;
-                self.add_yt_track(result, path);
+                let title = result.title.clone();
+                self.register_yt_track(result, path);
+                self.status = Some(format!("«{title}» descargada y añadida a la cola."));
+                self.start_next_download();
             }
             Ok(Err(err)) => {
                 self.download_rx = None;
                 self.downloading = None;
                 self.status = Some(err);
+                self.start_next_download();
             }
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
                 self.download_rx = None;
                 self.downloading = None;
+                self.start_next_download();
             }
         }
-    }
-
-    /// Añade la pista descargada a la biblioteca y a la cola, y la reproduce.
-    fn add_yt_track(&mut self, result: SearchResult, path: PathBuf) {
-        let queue_idx = self.register_yt_track(result, path);
-        self.st.start_track(queue_idx, 0.0);
     }
 
     /// Registra la pista descargada sin reproducirla. Devuelve su índice en la cola.
@@ -5095,6 +5117,7 @@ impl App {
         self.status = None;
         self.import_total = 0;
         self.import_done = 0;
+        self.import_errors = 0;
 
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = self.ctx.clone();
@@ -5143,20 +5166,34 @@ impl App {
                 self.import_done = 0;
             }
             ImportMsg::Track(Ok((result, path))) => {
-                let idle = !self.st.playing && self.st.current().is_none();
-                let queue_idx = self.register_yt_track(result, path);
+                self.register_yt_track(result, path);
                 self.import_done += 1;
-                if idle && self.import_done == 1 {
-                    self.st.start_track(queue_idx, 0.0);
-                }
             }
             ImportMsg::Track(Err(err)) => {
                 self.import_done += 1;
+                self.import_errors += 1;
                 self.status = Some(err);
             }
             ImportMsg::Done => {
                 self.import_rx = None;
                 self.import_total = 0;
+                let ok = self.import_done.saturating_sub(self.import_errors);
+                self.status = Some(if self.import_errors == 0 {
+                    format!(
+                        "{ok} {} importada{} y añadida{} a la cola.",
+                        if ok == 1 { "canción" } else { "canciones" },
+                        if ok == 1 { "" } else { "s" },
+                        if ok == 1 { "" } else { "s" },
+                    )
+                } else {
+                    format!(
+                        "{ok} {} importada{} a la cola; {} no se pudo{} descargar.",
+                        if ok == 1 { "canción" } else { "canciones" },
+                        if ok == 1 { "" } else { "s" },
+                        self.import_errors,
+                        if self.import_errors == 1 { "" } else { "ieron" },
+                    )
+                });
             }
             ImportMsg::Failed(err) => {
                 self.import_rx = None;
@@ -5413,6 +5450,7 @@ impl eframe::App for App {
         } else if self.st.playing
             || self.searching()
             || self.downloading.is_some()
+            || !self.download_queue.is_empty()
             || self.st.play_rx.is_some()
             || self.import_rx.is_some()
             || self.scan_rx.is_some()

@@ -11,9 +11,10 @@ crate-type = ["cdylib", "rlib"]
 
 # Datos que `cargo apk` mete en el AndroidManifest.xml.
 [package.metadata.android]
-package = "com.osiris13345.apolo"
+package = "com.osiris13345.apolo2"
 label = "APOLO"
 build_targets = ["aarch64-linux-android"]
+android_manifest_path = "android-res/AndroidManifest.xml"
 resources = "android-res/res"
 
 [package.metadata.android.application]
