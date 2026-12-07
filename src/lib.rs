@@ -3291,7 +3291,6 @@ pub struct App {
     /// Caché de filas de la biblioteca para no reordenar ni clonar cada fotograma.
     library_rows_cache: Option<((usize, String, u8, usize), Vec<crate::ui::TrackRow>)>,
     /// Canal para recibir miniaturas decodificadas en segundo plano.
-    thumb_tx: Option<std::sync::mpsc::Sender<(PathBuf, Option<(usize, usize, Vec<u8>)>)>>,
     thumb_rx: Option<std::sync::mpsc::Receiver<(PathBuf, Option<(usize, usize, Vec<u8>)>)>>,
     /// Indica si un hilo está decodificando miniaturas.
     thumb_decoding: bool,
@@ -3673,7 +3672,6 @@ impl App {
             filter: String::new(),
             thumbs: std::collections::HashMap::new(),
             library_rows_cache: None,
-            thumb_tx: None,
             thumb_rx: None,
             thumb_decoding: false,
             scan_rx: None,
@@ -4136,7 +4134,11 @@ impl App {
                                     e.title = self.tag_title.clone();
                                     e.artist = self.tag_artist.clone();
                                     e.album = self.tag_album.clone();
+                                    if self.tag_cover_bytes.is_some() {
+                                        e.cover = self.tag_cover_bytes.clone();
+                                    }
                                 }
+                                self.thumbs.remove(&entry.path);
                                 self.library_rows_cache = None;
                                 self.status = Some(String::from("Etiquetas guardadas."));
                                 self.tag_editor = None;

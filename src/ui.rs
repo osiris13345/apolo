@@ -1135,7 +1135,6 @@ impl App {
             // El canal se cierra cuando el hilo termina toda la cola.
             if let Err(std::sync::mpsc::TryRecvError::Disconnected) = rx.try_recv() {
                 self.thumb_rx = None;
-                self.thumb_tx = None;
                 self.thumb_decoding = false;
             }
         }
@@ -1163,7 +1162,6 @@ impl App {
         }
 
         let (tx, rx) = std::sync::mpsc::channel();
-        self.thumb_tx = Some(tx.clone());
         self.thumb_rx = Some(rx);
         self.thumb_decoding = true;
 
