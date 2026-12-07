@@ -5,7 +5,7 @@
 ; yt-dlp.exe, ffmpeg.exe y ffprobe.exe (windows/fetch-deps.sh los descarga).
 
 #define MyAppName "APOLO"
-#define MyAppVersion "1.5"
+#define MyAppVersion "2.0"
 #define MyAppPublisher "APOLO"
 #define MyAppExeName "APOLO.exe"
 
@@ -15,7 +15,6 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-AppUserModelID=APOLO.MusicPlayer
 DefaultDirName={localappdata}\Programs\APOLO
 DefaultGroupName=APOLO
 DisableProgramGroupPage=yes
@@ -23,7 +22,7 @@ PrivilegesRequired=lowest
 ; yt-dlp y APOLO necesitan Windows 10 o posterior.
 MinVersion=10.0
 OutputDir=..\dist
-OutputBaseFilename=APOLO-1.5-windows-x86_64-setup
+OutputBaseFilename=APOLO-2.0-windows-x86_64-setup
 SetupIconFile=apolo.ico
 UninstallDisplayIcon={app}\apolo.ico
 Compression=lzma2/max
@@ -42,7 +41,7 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; GroupDescription: "Accesos directos:"; Flags: unchecked
 
 [Files]
-Source: "..\dist\APOLO-1.5-x86_64.exe"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
+Source: "..\dist\APOLO-2.0-x86_64.exe"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
 Source: "..\dist\apolo.png"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "apolo.ico"; DestDir: "{app}"; Flags: ignoreversion
@@ -54,8 +53,8 @@ Source: "..\dist\windows-deps\ffmpeg.exe"; DestDir: "{localappdata}\music-player
 Source: "..\dist\windows-deps\ffprobe.exe"; DestDir: "{localappdata}\music-player\bin"; Flags: onlyifdoesntexist
 
 [Icons]
-Name: "{autoprograms}\APOLO"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\apolo.ico"
-Name: "{autodesktop}\APOLO"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\apolo.ico"; Tasks: desktopicon
+Name: "{autoprograms}\APOLO"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\apolo.ico"; AppUserModelID: "APOLO.MusicPlayer"
+Name: "{autodesktop}\APOLO"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\apolo.ico"; AppUserModelID: "APOLO.MusicPlayer"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Abrir APOLO"; Flags: nowait postinstall skipifsilent
