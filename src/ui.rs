@@ -8,8 +8,10 @@ use super::{
     hsv_color, image_palette, ink_on, motion, HomeWidget, APP_CODENAME, APP_VERSION,
 };
 use egui::{Align, Align2, Color32, FontId, Rect, RichText, Sense, Vec2};
-use std::path::Path;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Por debajo de este ancho lógico la cabecera pasa a una sola columna.
 const NARROW_MAX_WIDTH: f32 = 700.0;
@@ -187,8 +189,8 @@ fn danger_chip(ui: &mut egui::Ui, text: &str) -> egui::Response {
 
 /// Decodifica la foto de fondo, reduciéndola si es enorme.
 ///
-/// Devuelve la imagen nítida y una copia muy difuminada que se estira para
-/// cubrir todo el panel: así la foto completa no deja franjas a los lados.
+/// Devuelve la imagen nítida y, si tiene zonas transparentes, una copia muy
+/// difuminada que rellena el panel por detrás.
 fn load_background(
     ctx: &egui::Context,
     path: &str,
@@ -201,12 +203,18 @@ fn load_background(
     };
     let rgba = image.to_rgba8();
     let size = [rgba.width() as usize, rgba.height() as usize];
+    // La copia difuminada solo hace falta cuando la imagen deja ver el fondo
+    // (PNG con transparencia). Con una foto opaca sumaría opacidad encima.
+    let translucent = rgba.as_raw().chunks_exact(4).any(|pixel| pixel[3] < 255);
     let pixels = rgba.into_raw();
     let front = ctx.load_texture(
         "fondo",
         egui::ColorImage::from_rgba_unmultiplied(size, &pixels),
         egui::TextureOptions::LINEAR,
     );
+    if !translucent {
+        return Some((front, None));
+    }
 
     // Miniatura difuminada: al escalarla pierde detalle y queda como un fondo
     // ambiente del color de la propia foto.
@@ -220,6 +228,336 @@ fn load_background(
         egui::TextureOptions::LINEAR,
     );
     Some((front, Some(blur)))
+}
+
+/// Lado mayor al que se reducen los fotogramas de un fondo animado: se ven a
+/// baja opacidad y así no ocupan cientos de megas de memoria.
+const ANIMATED_MAX_SIDE: f32 = 560.0;
+/// Fotogramas máximos que se guardan de un GIF.
+const ANIMATED_MAX_FRAMES: usize = 140;
+/// Presupuesto de memoria para los fotogramas de un GIF (unos 96 MB).
+const ANIMATED_MAX_BYTES: usize = 96 * 1024 * 1024;
+/// Duración máxima de un fondo animado o de vídeo, en segundos.
+const ANIMATED_MAX_SECS: f32 = 10.0;
+
+/// Un fotograma de un fondo animado y lo que dura en pantalla.
+struct BgFrame {
+    image: egui::ColorImage,
+    hold: f32,
+}
+
+/// Fondo animado de un GIF: los fotogramas viven en memoria y se suben de uno
+/// en uno a una única textura.
+pub(crate) struct GifBackground {
+    frames: Vec<BgFrame>,
+    texture: egui::TextureHandle,
+    started: Instant,
+    total: f32,
+    current: usize,
+}
+
+impl GifBackground {
+    /// Elige el fotograma que toca según el tiempo transcurrido.
+    fn tick(&mut self, reduce_motion: bool) {
+        let index = if reduce_motion || self.frames.len() <= 1 {
+            0
+        } else {
+            let elapsed = self.started.elapsed().as_secs_f32() % self.total.max(0.01);
+            let mut acc = 0.0;
+            let mut chosen = self.frames.len() - 1;
+            for (i, frame) in self.frames.iter().enumerate() {
+                acc += frame.hold;
+                if elapsed < acc {
+                    chosen = i;
+                    break;
+                }
+            }
+            chosen
+        };
+        if index != self.current {
+            self.current = index;
+            self.texture
+                .set(self.frames[index].image.clone(), egui::TextureOptions::LINEAR);
+        }
+    }
+
+    /// Tiempo hasta el siguiente fotograma (para pedir un repintado a tiempo).
+    fn next_in(&self, reduce_motion: bool) -> f32 {
+        if reduce_motion || self.frames.len() <= 1 {
+            return 0.5;
+        }
+        let elapsed = self.started.elapsed().as_secs_f32() % self.total.max(0.01);
+        let mut acc = 0.0;
+        for frame in &self.frames {
+            acc += frame.hold;
+            if elapsed < acc {
+                return (acc - elapsed).clamp(0.01, 0.5);
+            }
+        }
+        0.05
+    }
+}
+
+/// Fondo de vídeo: ffmpeg decodifica el archivo en segundo plano y entrega los
+/// fotogramas ya en RGBA; aquí solo se guarda el último.
+pub(crate) struct VideoBackground {
+    frames: std::sync::mpsc::Receiver<egui::ColorImage>,
+    texture: egui::TextureHandle,
+}
+
+/// Formatos de vídeo aceptados como fondo.
+fn is_video_path(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.to_ascii_lowercase())
+            .as_deref(),
+        Some("mp4" | "m4v" | "webm" | "mkv" | "mov" | "avi")
+    )
+}
+
+fn is_gif_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.eq_ignore_ascii_case("gif"))
+        .unwrap_or(false)
+}
+
+/// Decodifica un GIF completo, reduciendo tamaño y duración para que quepa en
+/// memoria.
+fn load_gif(ctx: &egui::Context, path: &Path) -> Option<GifBackground> {
+    use image::AnimationDecoder;
+    let file = std::fs::File::open(path).ok()?;
+    let decoder = image::codecs::gif::GifDecoder::new(std::io::BufReader::new(file)).ok()?;
+    let mut frames = Vec::new();
+    let mut target: Option<(u32, u32)> = None;
+    let mut elapsed = 0.0f32;
+    for frame in decoder.into_frames() {
+        let Ok(frame) = frame else { break };
+        let (num, den) = frame.delay().numer_denom_ms();
+        let hold = if den == 0 {
+            0.1
+        } else {
+            (num as f32 / den as f32 / 1000.0).clamp(0.02, 0.5)
+        };
+        if !frames.is_empty() && elapsed + hold > ANIMATED_MAX_SECS {
+            break;
+        }
+        let buffer = frame.into_buffer();
+        let (width, height) = *target.get_or_insert_with(|| {
+            let side = buffer.width().max(buffer.height()) as f32;
+            let scale = (ANIMATED_MAX_SIDE / side).min(1.0);
+            (
+                ((buffer.width() as f32 * scale) as u32).max(1),
+                ((buffer.height() as f32 * scale) as u32).max(1),
+            )
+        });
+        let resized = if buffer.dimensions() == (width, height) {
+            buffer
+        } else {
+            image::imageops::resize(&buffer, width, height, image::imageops::FilterType::Triangle)
+        };
+        // Además del tope de fotogramas, limita los píxeles totales: un GIF
+        // cuadrado de 560 px guardaba hasta ~175 MB.
+        let frame_bytes = width as usize * height as usize * 4;
+        let frame_cap = (ANIMATED_MAX_BYTES / frame_bytes.max(1)).clamp(1, ANIMATED_MAX_FRAMES);
+        if frames.len() >= frame_cap {
+            break;
+        }
+        frames.push(BgFrame {
+            image: egui::ColorImage::from_rgba_unmultiplied(
+                [width as usize, height as usize],
+                resized.as_raw(),
+            ),
+            hold,
+        });
+        elapsed += hold;
+    }
+    if frames.is_empty() {
+        return None;
+    }
+    let total = frames.iter().map(|frame| frame.hold).sum::<f32>().max(0.05);
+    let texture = ctx.load_texture(
+        "fondo-gif",
+        frames[0].image.clone(),
+        egui::TextureOptions::LINEAR,
+    );
+    Some(GifBackground {
+        frames,
+        texture,
+        started: Instant::now(),
+        total,
+        current: 0,
+    })
+}
+
+/// Crea un comando sin ventana de consola en Windows.
+fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
+/// Comando de ffmpeg/ffprobe: usa la copia que instala APOLO en Windows y, si
+/// no está, la del `PATH`.
+fn media_command(name: &str) -> std::process::Command {
+    #[cfg(windows)]
+    if let Some(dir) = super::yt::ffmpeg_dir() {
+        let candidate = dir.join(format!("{name}.exe"));
+        if candidate.is_file() {
+            return quiet_command(candidate);
+        }
+    }
+    quiet_command(name)
+}
+
+/// Descarta un archivo de vídeo que no se puede usar como fondo. Devuelve el
+/// motivo para enseñarlo en la barra de estado.
+fn probe_video(path: &Path, max_secs: f32) -> Result<(u32, u32), String> {
+    let output = media_command("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height:format=duration",
+            "-of",
+            "default=noprint_wrappers=1",
+        ])
+        .arg(path)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|_| {
+            String::from("Los fondos de vídeo necesitan ffmpeg instalado en el sistema.")
+        })?;
+    if !output.status.success() {
+        return Err(String::from("No se pudo leer ese vídeo."));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut width = 0u32;
+    let mut height = 0u32;
+    let mut duration = 0f32;
+    for line in text.lines() {
+        if let Some(value) = line.strip_prefix("width=") {
+            width = value.trim().parse().unwrap_or(0);
+        } else if let Some(value) = line.strip_prefix("height=") {
+            height = value.trim().parse().unwrap_or(0);
+        } else if let Some(value) = line.strip_prefix("duration=") {
+            duration = value.trim().parse().unwrap_or(0.0);
+        }
+    }
+    if width == 0 || height == 0 {
+        return Err(String::from("Ese archivo no tiene imagen de vídeo."));
+    }
+    if duration > max_secs + 0.5 {
+        return Err(format!(
+            "El vídeo dura {:.0} s; el máximo para un fondo es {:.0} s.",
+            duration, max_secs
+        ));
+    }
+    Ok((width, height))
+}
+
+/// Lanza ffmpeg y entrega los fotogramas del vídeo por un canal acotado, en
+/// bucle. El hilo termina solo cuando se suelta el receptor.
+fn spawn_video_frames(
+    path: PathBuf,
+    width: usize,
+    height: usize,
+) -> std::sync::mpsc::Receiver<egui::ColorImage> {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<egui::ColorImage>(2);
+    std::thread::spawn(move || {
+        let frame_len = width * height * 4;
+        let mut buffer = vec![0u8; frame_len];
+        loop {
+            let filter = format!("scale={width}:{height},fps=24");
+            let spawned = media_command("ffmpeg")
+                .arg("-v")
+                .arg("error")
+                .arg("-nostdin")
+                .arg("-i")
+                .arg(&path)
+                .args(["-an", "-t", "10", "-vf"])
+                .arg(filter)
+                .args(["-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn();
+            let Ok(mut child) = spawned else { return };
+            let Some(mut stdout) = child.stdout.take() else {
+                let _ = child.kill();
+                return;
+            };
+            let mut produced = false;
+            loop {
+                if stdout.read_exact(&mut buffer).is_err() {
+                    break;
+                }
+                produced = true;
+                let image =
+                    egui::ColorImage::from_rgba_unmultiplied([width, height], &buffer);
+                if tx.send(image).is_err() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return;
+                }
+            }
+            let _ = child.wait();
+            if !produced {
+                return;
+            }
+        }
+    });
+    rx
+}
+
+/// Abre un vídeo corto como fondo: ffmpeg decodifica y aquí se espera el primer
+/// fotograma para confirmar que se puede reproducir.
+fn load_video(ctx: &egui::Context, path: &Path) -> Result<VideoBackground, String> {
+    let (source_w, source_h) = probe_video(path, ANIMATED_MAX_SECS)?;
+    let side = source_w.max(source_h) as f32;
+    let scale = (ANIMATED_MAX_SIDE / side).min(1.0);
+    let even = |value: f32| ((value.round() as u32).max(2) / 2) * 2;
+    let width = even(source_w as f32 * scale) as usize;
+    let height = even(source_h as f32 * scale) as usize;
+    let frames = spawn_video_frames(path.to_path_buf(), width, height);
+    let first = frames.recv_timeout(Duration::from_secs(4)).map_err(|_| {
+        String::from("ffmpeg no pudo decodificar ese vídeo.")
+    })?;
+    let texture = ctx.load_texture("fondo-video", first, egui::TextureOptions::LINEAR);
+    Ok(VideoBackground { frames, texture })
+}
+
+/// Pinta una textura cubriendo todo `rect` sin deformarla: escala hasta cubrir
+/// y recorta lo que sobra por los lados con las coordenadas de textura.
+fn paint_cover(
+    painter: &egui::Painter,
+    texture: egui::TextureId,
+    texture_size: Vec2,
+    rect: Rect,
+    tint: Color32,
+) {
+    if texture_size.x < 1.0 || texture_size.y < 1.0 || rect.width() < 1.0 || rect.height() < 1.0 {
+        return;
+    }
+    let scale = (rect.width() / texture_size.x).max(rect.height() / texture_size.y);
+    let covered = texture_size * scale;
+    let visible = Vec2::new(
+        (rect.width() / covered.x).clamp(0.0, 1.0),
+        (rect.height() / covered.y).clamp(0.0, 1.0),
+    );
+    let uv = Rect::from_min_max(
+        egui::pos2((1.0 - visible.x) * 0.5, (1.0 - visible.y) * 0.5),
+        egui::pos2((1.0 + visible.x) * 0.5, (1.0 + visible.y) * 0.5),
+    );
+    painter.image(texture, rect, uv, tint);
 }
 
 /// Qué hacer al pulsar una fila de la lista.
@@ -1503,6 +1841,29 @@ impl App {
                         }
 
                         ui.add_space(6.0);
+                        // Sugerencias de nombre.
+                        ui.horizontal_wrapped(|ui| {
+                            for suggestion in [
+                                "Para animar el día",
+                                "Concentración",
+                                "Noche tranquila",
+                                "Entrenamiento",
+                                "Lluvia",
+                            ] {
+                                if appearance_chip(
+                                    ui,
+                                    suggestion,
+                                    self.new_playlist_name == suggestion,
+                                    self.theme.accent,
+                                    &self.theme,
+                                )
+                                .clicked()
+                                {
+                                    self.new_playlist_name = suggestion.to_string();
+                                }
+                            }
+                        });
+                        ui.add_space(4.0);
                         egui::Frame::new()
                             .fill(self.theme.card_background)
                             .stroke(egui::Stroke::new(
@@ -2337,6 +2698,24 @@ impl App {
             });
             return;
         }
+
+        // Botón Sorpresa: redescubre una pista no escuchada.
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if accent_button(ui, "🎲 Sorpresa", &self.theme).clicked() && total > 0 {
+                actions.push(Action::Surprise);
+            }
+            ui.add_space(6.0);
+            if accent_button(ui, "🌅 Mix del día", &self.theme).clicked() && total > 0 {
+                actions.push(Action::DailyMix);
+            }
+            ui.label(
+                RichText::new("Redescubre una canción que no has escuchado")
+                    .size(9.5)
+                    .color(self.theme.text_secondary),
+            );
+        });
+        ui.add_space(6.0);
 
         // Cabecera del tablero: rótulo y botón de personalización.
         ui.add_space(4.0);
@@ -4343,7 +4722,7 @@ impl App {
                     let width = (ui.available_width() - 92.0).max(100.0);
                     ui.add(
                         egui::TextEdit::singleline(&mut self.bg_input)
-                            .hint_text("Ruta de una imagen (.jpg, .png)…")
+                            .hint_text("Imagen, GIF o vídeo corto…")
                             .desired_width(width),
                     );
                     if appearance_chip(ui, "Aplicar", false, self.theme.accent, &self.theme)
@@ -4399,7 +4778,7 @@ impl App {
                             );
                         });
                     }
-                    if appearance_chip(ui, "Quitar foto", false, self.theme.accent, &self.theme)
+                    if appearance_chip(ui, "Quitar fondo", false, self.theme.accent, &self.theme)
                         .clicked()
                     {
                         actions.push(Action::SetBackground(None));
@@ -4407,7 +4786,7 @@ impl App {
                 } else {
                     ui.label(
                         RichText::new(
-                            "Escribe la ruta de una imagen y pulsa Aplicar: se usa de fondo y sus colores pasan a ser el tema.",
+                            "Ruta de una imagen, GIF o vídeo de hasta 10 s. El fondo cubre el panel sin deformarse.",
                         )
                         .size(9.0)
                         .color(self.theme.text_secondary),
@@ -4741,59 +5120,103 @@ impl App {
         self.sleep_window = open;
     }
 
-    /// Pinta la foto elegida detrás del contenido, entera y centrada: si no
-    /// cuadra con el panel, los laterales quedan sin pintar (se ve el tema).
-    fn paint_background(&self, ui: &egui::Ui) {
-        let Some(texture) = self.bg_texture.as_ref() else {
-            return;
-        };
+    /// Pinta el fondo elegido detrás del contenido. La imagen cubre todo el
+    /// panel recortando el sobrante (sin deformarla); los GIF y vídeos cortos
+    /// avanzan fotograma a fotograma.
+    fn paint_background(&mut self, ui: &egui::Ui) {
         let rect = ui.clip_rect();
-        let size = texture.size_vec2();
-        if rect.width() < 2.0 || rect.height() < 2.0 || size.x < 1.0 || size.y < 1.0 {
+        if rect.width() < 2.0 || rect.height() < 2.0 {
             return;
         }
         let alpha = (self.settings.background_opacity.clamp(0.05, 1.0) * 255.0) as u8;
-        // Detrás, la copia difuminada cubre todo el panel (sin franjas).
+        let tint = Color32::from_white_alpha(alpha);
+        let painter = ui.painter().clone();
+        let reduce_motion = self.settings.reduce_motion;
+
+        // Detrás, la copia difuminada rellena lo que deje ver un PNG
+        // transparente (en una foto opaca no se pinta).
         if let Some(blur) = self.bg_blur.as_ref() {
-            let bsize = blur.size_vec2();
-            if bsize.x >= 1.0 && bsize.y >= 1.0 {
-                let bscale = (rect.width() / bsize.x).max(rect.height() / bsize.y);
-                let brect = Rect::from_center_size(rect.center(), bsize * bscale);
-                ui.painter().image(
-                    blur.id(),
-                    brect,
-                    Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    Color32::from_white_alpha(alpha),
-                );
+            paint_cover(&painter, blur.id(), blur.size_vec2(), rect, tint);
+        }
+        if let Some(texture) = self.bg_texture.as_ref() {
+            paint_cover(&painter, texture.id(), texture.size_vec2(), rect, tint);
+        }
+        if let Some(gif) = self.bg_gif.as_mut() {
+            gif.tick(reduce_motion);
+            paint_cover(
+                &painter,
+                gif.texture.id(),
+                gif.texture.size_vec2(),
+                rect,
+                tint,
+            );
+            if !reduce_motion {
+                ui.ctx()
+                    .request_repaint_after(Duration::from_secs_f32(gif.next_in(reduce_motion)));
             }
         }
-        let scale = (rect.width() / size.x).min(rect.height() / size.y);
-        let target = Rect::from_center_size(rect.center(), size * scale);
-        ui.painter().image(
-            texture.id(),
-            target,
-            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-            Color32::from_white_alpha(alpha),
-        );
+        if let Some(video) = self.bg_video.as_mut() {
+            let mut latest = None;
+            while let Ok(image) = video.frames.try_recv() {
+                latest = Some(image);
+            }
+            if let Some(image) = latest {
+                if !reduce_motion {
+                    video
+                        .texture
+                        .set(image, egui::TextureOptions::LINEAR);
+                }
+            }
+            paint_cover(
+                &painter,
+                video.texture.id(),
+                video.texture.size_vec2(),
+                rect,
+                tint,
+            );
+            if !reduce_motion {
+                ui.ctx()
+                    .request_repaint_after(Duration::from_millis(33));
+            }
+        }
     }
 
-    /// Decodifica la foto de fondo sólo cuando cambia la ruta elegida.
+    /// Decodifica el fondo sólo cuando cambia la ruta elegida.
     pub(crate) fn ensure_background(&mut self, ctx: &egui::Context) {
         let wanted = self.settings.background.clone();
         if wanted == self.bg_loaded {
             return;
         }
         self.bg_loaded = wanted.clone();
-        (self.bg_texture, self.bg_blur) = match wanted {
-            Some(path) => match load_background(ctx, &path) {
-                Some((front, blur)) => (Some(front), blur),
+        self.bg_texture = None;
+        self.bg_blur = None;
+        self.bg_gif = None;
+        self.bg_video = None;
+        let Some(path) = wanted else { return };
+        let file = Path::new(&path);
+        if is_gif_path(file) {
+            match load_gif(ctx, file) {
+                Some(gif) => self.bg_gif = Some(gif),
+                None => {
+                    self.status = Some(String::from("No se pudo abrir ese GIF de fondo."));
+                }
+            }
+        } else if is_video_path(file) {
+            match load_video(ctx, file) {
+                Ok(video) => self.bg_video = Some(video),
+                Err(message) => self.status = Some(message),
+            }
+        } else {
+            match load_background(ctx, &path) {
+                Some((front, blur)) => {
+                    self.bg_texture = Some(front);
+                    self.bg_blur = blur;
+                }
                 None => {
                     self.status = Some(String::from("No se pudo abrir la imagen de fondo."));
-                    (None, None)
                 }
-            },
-            None => (None, None),
-        };
+            }
+        }
     }
 
     /// Diálogo de confirmación para borrados (playlist y álbum).

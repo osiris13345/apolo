@@ -3337,6 +3337,10 @@ pub struct App {
     bg_texture: Option<egui::TextureHandle>,
     /// Copia difuminada de la foto, para rellenar los laterales del panel.
     bg_blur: Option<egui::TextureHandle>,
+    /// Fondo animado de un GIF, ya decodificado.
+    bg_gif: Option<ui::GifBackground>,
+    /// Fondo de vídeo corto, decodificado por ffmpeg en segundo plano.
+    bg_video: Option<ui::VideoBackground>,
     bg_loaded: Option<String>,
     /// Colores sacados de la foto para el tema (si está activado).
     image_palette: Option<ImagePalette>,
@@ -3696,6 +3700,8 @@ impl App {
             bg_input,
             bg_texture: None,
             bg_blur: None,
+            bg_gif: None,
+            bg_video: None,
             bg_loaded: None,
             image_palette,
             logo,
@@ -4484,7 +4490,7 @@ impl App {
             Some(value) if !value.trim().is_empty() => {
                 let path = PathBuf::from(value.trim());
                 if !path.is_file() {
-                    self.status = Some(String::from("No se encontró esa imagen."));
+                    self.status = Some(String::from("No se encontró ese archivo."));
                     return;
                 }
                 self.settings.background = Some(path.to_string_lossy().into_owned());
@@ -4492,7 +4498,7 @@ impl App {
                 // se pueden desactivar en Apariencia.
                 self.settings.image_theme = true;
                 self.bg_input = self.settings.background.clone().unwrap_or_default();
-                self.status = Some(String::from("Fondo aplicado y tema con sus colores."));
+                self.status = Some(String::from("Fondo aplicado."));
             }
             _ => {
                 self.settings.background = None;

@@ -81,7 +81,7 @@ pub fn binary() -> PathBuf {
 /// Carpeta con el ffmpeg empaquetado por el instalador de Windows, si existe.
 /// Se busca junto a la copia gestionada de yt-dlp y junto a APOLO.
 #[cfg(windows)]
-fn ffmpeg_dir() -> Option<PathBuf> {
+pub(crate) fn ffmpeg_dir() -> Option<PathBuf> {
     let managed_dir = managed_path();
     if let Some(dir) = managed_dir.parent() {
         if dir.join("ffmpeg.exe").is_file() {
