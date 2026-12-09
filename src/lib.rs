@@ -37,6 +37,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use symphonia::core::audio::SampleBuffer;
+use symphonia::core::codecs::Decoder;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, Track};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
@@ -1194,6 +1195,63 @@ fn write_basic_tags(
 
 fn save_plays(stats: &PlayStats) {
     save_plays_at(&stats_file(), stats);
+}
+
+fn surprise_file() -> PathBuf {
+    data_dir().join("surprise.txt")
+}
+
+fn load_surprise_seen() -> std::collections::HashMap<String, i64> {
+    let mut map = std::collections::HashMap::new();
+    for line in read_lines(&surprise_file()) {
+        let Some((stamp, path)) = line.split_once('|') else {
+            continue;
+        };
+        let Ok(stamp) = stamp.trim().parse::<i64>() else {
+            continue;
+        };
+        let path = path.trim();
+        if !path.is_empty() {
+            map.insert(path.to_string(), stamp);
+        }
+    }
+    map
+}
+
+fn save_surprise_seen(map: &std::collections::HashMap<String, i64>) {
+    let mut entries: Vec<(&String, &i64)> = map.iter().collect();
+    entries.sort_by(|a, b| b.1.cmp(a.1));
+    let lines: Vec<String> = entries
+        .into_iter()
+        .map(|(path, stamp)| format!("{stamp}|{path}"))
+        .collect();
+    write_lines(&surprise_file(), &lines);
+}
+
+fn daily_mix_file() -> PathBuf {
+    data_dir().join("daily_mix.txt")
+}
+
+/// Lee el mix del día guardado: (fecha YYYYMMDD, [rutas]).
+fn load_daily_mix() -> (String, Vec<PathBuf>) {
+    let mut date = String::new();
+    let mut paths = Vec::new();
+    for line in read_lines(&daily_mix_file()) {
+        if line.starts_with("date=") {
+            date = line.trim_start_matches("date=").to_string();
+        } else if !line.trim().is_empty() {
+            paths.push(PathBuf::from(line.trim()));
+        }
+    }
+    (date, paths)
+}
+
+fn save_daily_mix(date: &str, paths: &[PathBuf]) {
+    let mut lines = vec![format!("date={date}")];
+    for p in paths {
+        lines.push(p.to_string_lossy().to_string());
+    }
+    write_lines(&daily_mix_file(), &lines);
 }
 
 fn history_file() -> PathBuf {
@@ -2765,17 +2823,14 @@ impl PlayerState {
         let Some(entry) = self.entry_at(position).cloned() else {
             return false;
         };
-        let Some((samples, sample_rate)) = decode_stereo(&entry.path, 0.0) else {
+        let Some(source) = SymphoniaSource::open(&entry.path, 0.0) else {
             return false;
         };
+        let sample_rate = source.sample_rate;
         let Ok(sink) = Sink::try_new(&handle) else {
             return false;
         };
-        sink.append(EqSource::new(
-            StereoSource::new(samples, sample_rate),
-            sample_rate,
-            self.eq.clone(),
-        ));
+        sink.append(EqSource::new(source, sample_rate, self.eq.clone()));
         sink.set_volume(0.0);
         sink.play();
 
@@ -2853,7 +2908,7 @@ impl PlayerState {
         }
         self.queue_position = position.min(self.queue.len() - 1);
         self.resume_hint = None;
-        self.seek_base = 0.0;
+        self.seek_base = seek_secs.max(0.0);
 
         let Some(entry) = self.current().cloned() else {
             return false;
@@ -2868,79 +2923,38 @@ impl PlayerState {
             sink.stop();
         }
 
-        // Decodificar una canción entera tarda segundos: se hace en un hilo
-        // aparte y la reproducción arranca al llegar (en el móvil bloqueaba la
-        // interfaz dejaba de responder).
-        let _ = handle;
+        // Decodificación en streaming: el audio arranca en cuanto llega el
+        // primer paquete, sin esperar a decodificar la canción entera.
+        let Some(source) = SymphoniaSource::open(&entry.path, seek_secs) else {
+            self.playing = false;
+            return false;
+        };
+        let sample_rate = source.sample_rate;
+        let Ok(sink) = Sink::try_new(&handle) else {
+            self.playing = false;
+            return false;
+        };
+        sink.append(EqSource::new(source, sample_rate, self.eq.clone()));
+        sink.set_volume(self.volume);
+        sink.play();
+        self.playing = true;
+        self.sink = Some(sink);
         self.play_gen += 1;
-        let generation = self.play_gen;
-        let path = entry.path.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(decode_stereo(&path, seek_secs));
-        });
-        self.play_rx = Some((generation, rx));
-        // Los saltos de tiempo no cuentan como escucha nueva.
-        self.pending_play = Some((entry.path, seek_secs <= 0.5));
+        self.play_rx = None;
+        self.pending_play = None;
         self.pending_pause = false;
-        self.seek_base = seek_secs.max(0.0);
-        self.playing = false;
+        // Los saltos de tiempo no cuentan como escucha nueva.
+        if seek_secs <= 0.5 {
+            self.record_play(&entry.path);
+        }
         self.cover = None;
         self.cover_for = None;
         true
     }
 
-    /// Arranca la reproducción cuando la canción termina de decodificarse.
-    fn poll_decode(&mut self) {
-        let Some((generation, rx)) = self.play_rx.as_ref() else {
-            return;
-        };
-        let generation = *generation;
-        let decoded = match rx.try_recv() {
-            Ok(decoded) => decoded,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => {
-                self.play_rx = None;
-                return;
-            }
-        };
-        self.play_rx = None;
-        if generation != self.play_gen {
-            return;
-        }
-        let Some((path, count_play)) = self.pending_play.take() else {
-            return;
-        };
-        let Some((samples, sample_rate)) = decoded else {
-            self.playing = false;
-            return;
-        };
-        let Some(handle) = self.output.as_ref().map(|(_, handle)| handle.clone()) else {
-            self.playing = false;
-            return;
-        };
-        let Ok(sink) = Sink::try_new(&handle) else {
-            self.playing = false;
-            return;
-        };
-        sink.append(EqSource::new(
-            StereoSource::new(samples, sample_rate),
-            sample_rate,
-            self.eq.clone(),
-        ));
-        sink.set_volume(self.volume);
-        if self.pending_pause {
-            self.pending_pause = false;
-            self.playing = false;
-        } else {
-            sink.play();
-            self.playing = true;
-        }
-        self.sink = Some(sink);
-        if count_play {
-            self.record_play(&path);
-        }
-    }
+    /// El audio se decodifica en streaming al iniciar la pista, así que ya no
+    /// hay decodificación en segundo plano que recoger.
+    fn poll_decode(&mut self) {}
 
     /// Suma una escucha a la pista, la apunta al historial y guarda.
     fn record_play(&mut self, path: &Path) {
@@ -3170,6 +3184,10 @@ enum Action {
     ViewLyrics(usize),
     OpenTagEditor(usize),
     SaveTagEditor,
+    /// Reproduce una pista que no se ha escuchado (o la menos escuchada).
+    Surprise,
+    /// Genera y reproduce el Mix del día.
+    DailyMix,
     CloseTagEditor,
     ClearSelection,
     PlaySelected,
@@ -3329,6 +3347,11 @@ pub struct App {
     home_flash: Option<(HomeWidget, Instant)>,
     /// Última vez que se guardaron las escuchas mientras sonaba algo.
     stats_saved_at: Option<Instant>,
+    /// Pistas sugeridas por "Sorpresa" con su timestamp (segundos unix).
+    surprise_seen: std::collections::HashMap<String, i64>,
+    /// Pista que "Sorpresa" puso en reproducción y el `play_gen` con que arrancó,
+    /// para saber si un salto pertenece a esa misma reproducción.
+    surprise_active: Option<(PathBuf, u64)>,
     /// Borrado a la espera de que el usuario confirme.
     confirm: Option<Confirm>,
     /// Ruta escrita en Ajustes para usar como fondo.
@@ -3696,6 +3719,8 @@ impl App {
             home_search: String::new(),
             home_flash: None,
             stats_saved_at: None,
+            surprise_seen: load_surprise_seen(),
+            surprise_active: None,
             confirm: None,
             bg_input,
             bg_texture: None,
@@ -3932,9 +3957,11 @@ impl App {
             }
             Action::PlayPause => self.st.toggle_play(),
             Action::Next => {
+                self.note_surprise_skip();
                 self.st.next_track();
             }
             Action::Prev => {
+                self.note_surprise_skip();
                 self.st.prev_track();
             }
             Action::Stop => self.st.stop(),
@@ -4093,6 +4120,194 @@ impl App {
                         self.favorites.remove(&path);
                     }
                     save_favorites(&self.favorites);
+                }
+            }
+            Action::Surprise => {
+                // Limpia entradas viejas (>7 días).
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                let cutoff = now - 7 * 24 * 3600;
+                self.surprise_seen.retain(|_, &mut stamp| stamp > cutoff);
+
+                // Nunca volver a sugerir la pista que ya está sonando.
+                let playing_path = self.st.current().map(|entry| entry.path.clone());
+
+                // Pool de candidatas: play_count == 0 primero.
+                let mut candidates: Vec<usize> = self
+                    .st
+                    .library
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, entry)| {
+                        let key = entry.path.to_string_lossy().to_string();
+                        let play_count = self.st.plays.get(&key).copied().unwrap_or(0);
+                        let recently_surprised = self
+                            .surprise_seen
+                            .get(&key)
+                            .map(|&stamp| stamp > cutoff)
+                            .unwrap_or(false);
+                        // Excluir reproducidas en las últimas 24 h.
+                        let recent_play = self
+                            .st
+                            .history
+                            .iter()
+                            .rev()
+                            .any(|(stamp, path)| {
+                                path == &entry.path && (*stamp as i64) > now - 24 * 3600
+                            });
+                        play_count == 0
+                            && !recently_surprised
+                            && !recent_play
+                            && Some(&entry.path) != playing_path.as_ref()
+                    })
+                    .map(|(i, _)| i)
+                    .collect();
+
+                // Fallback: las menos reproducidas.
+                if candidates.is_empty() {
+                    let mut all: Vec<(usize, u64)> = self
+                        .st
+                        .library
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, entry)| {
+                            let key = entry.path.to_string_lossy().to_string();
+                            let recently_surprised = self
+                                .surprise_seen
+                                .get(&key)
+                                .map(|&stamp| stamp > cutoff)
+                                .unwrap_or(false);
+                            let recent_play = self
+                                .st
+                                .history
+                                .iter()
+                                .rev()
+                                .any(|(stamp, path)| {
+                                    path == &entry.path && (*stamp as i64) > now - 24 * 3600
+                                });
+                            !recently_surprised
+                                && !recent_play
+                                && Some(&entry.path) != playing_path.as_ref()
+                        })
+                        .map(|(i, entry)| {
+                            let key = entry.path.to_string_lossy().to_string();
+                            let count = self.st.plays.get(&key).copied().unwrap_or(0);
+                            (i, count)
+                        })
+                        .collect();
+                    all.sort_by_key(|&(_, count)| count);
+                    // Tomar las 20% menos reproducidas.
+                    let take = (all.len() / 5).max(1);
+                    candidates = all.into_iter().take(take).map(|(i, _)| i).collect();
+                }
+
+                if candidates.is_empty() {
+                    self.status = Some(String::from(
+                        "Ya escuchaste todo — ¡buen trabajo!",
+                    ));
+                } else {
+                    // Selección aleatoria con el RNG del reproductor.
+                    let idx = self.rand_index(candidates.len());
+                    let lib_index = candidates[idx];
+                    let title = self
+                        .st
+                        .library
+                        .get(lib_index)
+                        .map(|e| format!("{} — {}", e.title, e.artist))
+                        .unwrap_or_else(|| String::from("pista sorpresa"));
+                    // Recordar la pista y la reproducción concreta: si se salta
+                    // se marca como vista y no se vuelve a sugerir en 7 días.
+                    // Si se escucha entera, el contador de reproducciones la
+                    // saca de las candidatas.
+                    let path = self.st.library.get(lib_index).map(|e| e.path.clone());
+                    self.st.queue = vec![lib_index];
+                    self.st.queue_position = 0;
+                    if self.st.start_track(0, 0.0) {
+                        let generation = self.st.play_gen;
+                        self.surprise_active = path.map(|path| (path, generation));
+                    } else {
+                        self.surprise_active = None;
+                    }
+                    self.status = Some(format!("Redescubre: {title}"));
+                }
+            }
+            Action::DailyMix => {
+                // Clave por día (días desde la época): cambia a medianoche UTC.
+                let day_number = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs() / 86_400)
+                    .unwrap_or(0);
+                let now_date = day_number.to_string();
+
+                let (saved_date, saved_paths) = load_daily_mix();
+                let indices: Vec<usize> = if saved_date == now_date && !saved_paths.is_empty() {
+                    // Reusar el mix del día si ya existe.
+                    saved_paths
+                        .iter()
+                        .filter_map(|p| {
+                            self.st.library.iter().position(|e| &e.path == p)
+                        })
+                        .collect()
+                } else {
+                    // Generar nuevo mix.
+                    let seed: u64 = day_number;
+                    let mut rng_state = seed;
+                    let mut shuffle = |len: usize| -> usize {
+                        // LCG simple.
+                        rng_state = rng_state
+                            .wrapping_mul(6364136223846793005)
+                            .wrapping_add(1442695040888963407);
+                        (rng_state as usize) % len.max(1)
+                    };
+
+                    let total = self.st.library.len();
+                    if total == 0 {
+                        self.status = Some(String::from("No hay canciones para el mix."));
+                        return;
+                    }
+
+                    // Excluir solo el mix de ayer; un mix antiguo no debe
+                    // sesgar el de hoy.
+                    let yesterday_paths: std::collections::HashSet<PathBuf> =
+                        if saved_date == day_number.saturating_sub(1).to_string() {
+                            saved_paths.into_iter().collect()
+                        } else {
+                            std::collections::HashSet::new()
+                        };
+
+                    let mut pool: Vec<usize> = (0..total)
+                        .filter(|&i| !yesterday_paths.contains(&self.st.library[i].path))
+                        .collect();
+                    if pool.is_empty() {
+                        pool = (0..total).collect();
+                    }
+
+                    // Mezclar con Fisher-Yates seeded.
+                    for i in (1..pool.len()).rev() {
+                        let j = shuffle(i + 1);
+                        pool.swap(i, j);
+                    }
+
+                    let size = 30.min(pool.len());
+                    let selected: Vec<usize> = pool.into_iter().take(size).collect();
+
+                    // Guardar.
+                    let paths: Vec<PathBuf> =
+                        selected.iter().map(|&i| self.st.library[i].path.clone()).collect();
+                    save_daily_mix(&now_date, &paths);
+
+                    selected
+                };
+
+                if indices.is_empty() {
+                    self.status = Some(String::from("No se pudo generar el mix."));
+                } else {
+                    self.st.queue = indices;
+                    self.st.queue_position = 0;
+                    self.st.start_track(0, 0.0);
+                    self.status = Some(format!("Mix del día — {} canciones", self.st.queue.len()));
                 }
             }
             Action::SetSortMode(mode) => {
@@ -4967,6 +5182,39 @@ impl App {
         self.st.start_track(0, 0.0);
     }
 
+    /// Siguiente número pseudoaleatorio (xorshift) convertido a índice `0..len`.
+    fn rand_index(&mut self, len: usize) -> usize {
+        if len == 0 {
+            return 0;
+        }
+        let mut x = self.shuffle_seed ^ (now_ms() as u64).rotate_left(17);
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.shuffle_seed = x;
+        (x % len as u64) as usize
+    }
+
+    /// Si el usuario salta la pista que puso "Sorpresa", se marca como vista
+    /// para no volver a sugerirla en 7 días.
+    fn note_surprise_skip(&mut self) {
+        let Some((active, generation)) = self.surprise_active.take() else {
+            return;
+        };
+        // Solo cuenta como salto la misma reproducción que inició Sorpresa: si
+        // el usuario ya cambió de pista y vuelve a ella más tarde, no se marca.
+        let same_track = self.st.current().map(|entry| &entry.path) == Some(&active);
+        if self.st.play_gen == generation && same_track {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            self.surprise_seen
+                .insert(active.to_string_lossy().to_string(), now);
+            save_surprise_seen(&self.surprise_seen);
+        }
+    }
+
     /// Índice aleatorio distinto del actual.
     fn random_queue_index(&mut self) -> usize {
         let len = self.st.queue.len();
@@ -5747,34 +5995,146 @@ fn fmt_time(secs: f64) -> String {
 // Decodificación con symphonia
 // ---------------------------------------------------------------------------
 
-/// Fuente de rodio sobre un buffer estéreo entrelazado.
-struct StereoSource {
-    samples: Vec<f32>,
-    pos: usize,
+/// Fuente de rodio que decodifica la pista en streaming (paquete a paquete),
+/// así la reproducción empieza casi al instante en vez de esperar a decodificar
+/// el archivo entero.
+struct SymphoniaSource {
+    format: Box<dyn FormatReader>,
+    decoder: Box<dyn Decoder>,
+    track_id: u32,
+    file_channels: usize,
     sample_rate: u32,
+    buf: Vec<f32>,
+    pos: usize,
+    /// Muestras estéreo que hay que descartar al arrancar tras un seek.
+    skip: usize,
+    total_frames: Option<u64>,
 }
 
-impl StereoSource {
-    fn new(samples: Vec<f32>, sample_rate: u32) -> Self {
-        Self {
-            samples,
-            pos: 0,
+impl SymphoniaSource {
+    fn open(path: &Path, skip_secs: f64) -> Option<Self> {
+        let mut hint = Hint::new();
+        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            hint.with_extension(ext);
+        }
+
+        let file = std::fs::File::open(path).ok()?;
+        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+        let mut probed = get_probe()
+            .format(
+                &hint,
+                mss,
+                &FormatOptions::default(),
+                &MetadataOptions::default(),
+            )
+            .ok()?;
+
+        let track = select_audio_track(&*probed.format)?;
+        let decoder = get_codecs()
+            .make(&track.codec_params, &Default::default())
+            .ok()?;
+
+        // Salta en el contenedor hasta cerca del punto pedido.
+        let mut start_secs = 0.0_f64;
+        if skip_secs > 0.05 {
+            let time = Time::new(skip_secs as u64, skip_secs.fract());
+            if let Ok(seeked) = probed.format.seek(
+                SeekMode::Accurate,
+                SeekTo::Time {
+                    time,
+                    track_id: Some(track.id),
+                },
+            ) {
+                if let Some(time_base) = track.codec_params.time_base {
+                    let actual = time_base.calc_time(seeked.actual_ts);
+                    start_secs = actual.seconds as f64 + actual.frac;
+                }
+            }
+        }
+
+        let sample_rate = track.codec_params.sample_rate.unwrap_or(44_100);
+        let file_channels = track
+            .codec_params
+            .channels
+            .map(|c| c.count())
+            .unwrap_or(2)
+            .max(1);
+        let total_frames = track.codec_params.n_frames;
+        let remaining = (skip_secs - start_secs).max(0.0);
+        let skip = ((remaining * sample_rate as f64) as usize).saturating_mul(2);
+
+        Some(Self {
+            format: probed.format,
+            decoder,
+            track_id: track.id,
+            file_channels,
             sample_rate,
+            buf: Vec::new(),
+            pos: 0,
+            skip,
+            total_frames,
+        })
+    }
+
+    /// Decodifica el siguiente paquete de audio a estéreo en `buf`.
+    /// Devuelve `false` cuando ya no queda audio.
+    fn fill(&mut self) -> bool {
+        loop {
+            let packet = match self.format.next_packet() {
+                Ok(packet) => packet,
+                Err(_) => return false,
+            };
+            if packet.track_id() != self.track_id {
+                continue;
+            }
+            let decoded = match self.decoder.decode(&packet) {
+                Ok(decoded) => decoded,
+                Err(_) => return false,
+            };
+            let spec = *decoded.spec();
+            let mut buffer = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+            buffer.copy_interleaved_ref(decoded);
+
+            self.buf.clear();
+            self.pos = 0;
+            if self.file_channels == 1 {
+                for &sample in buffer.samples() {
+                    self.buf.push(sample);
+                    self.buf.push(sample);
+                }
+            } else {
+                for frame in buffer.samples().chunks_exact(self.file_channels) {
+                    self.buf.push(frame[0]);
+                    self.buf.push(frame[1]);
+                }
+            }
+
+            if self.skip > 0 {
+                let drop = self.skip.min(self.buf.len());
+                self.buf.drain(..drop);
+                self.skip -= drop;
+            }
+            if !self.buf.is_empty() {
+                return true;
+            }
         }
     }
 }
 
-impl Iterator for StereoSource {
+impl Iterator for SymphoniaSource {
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
-        let sample = *self.samples.get(self.pos)?;
+        if self.pos >= self.buf.len() && !self.fill() {
+            return None;
+        }
+        let sample = self.buf[self.pos];
         self.pos += 1;
         Some(sample)
     }
 }
 
-impl rodio::Source for StereoSource {
+impl rodio::Source for SymphoniaSource {
     fn current_frame_len(&self) -> Option<usize> {
         None
     }
@@ -5785,8 +6145,8 @@ impl rodio::Source for StereoSource {
         self.sample_rate
     }
     fn total_duration(&self) -> Option<Duration> {
-        let frames = (self.samples.len() / 2) as f64;
-        Some(Duration::from_secs_f64(frames / self.sample_rate.max(1) as f64))
+        self.total_frames
+            .map(|frames| Duration::from_secs_f64(frames as f64 / self.sample_rate.max(1) as f64))
     }
 }
 
@@ -5861,8 +6221,8 @@ impl Biquad {
 }
 
 /// Fuente de rodio que aplica el ecualizador sin redecodificar la pista.
-struct EqSource {
-    inner: StereoSource,
+struct EqSource<S> {
+    inner: S,
     filters: [[Biquad; 5]; 2],
     channel: usize,
     sample_rate: u32,
@@ -5871,8 +6231,8 @@ struct EqSource {
     counter: u32,
 }
 
-impl EqSource {
-    fn new(inner: StereoSource, sample_rate: u32, shared: Arc<Mutex<EqSettings>>) -> Self {
+impl<S: rodio::Source<Item = f32>> EqSource<S> {
+    fn new(inner: S, sample_rate: u32, shared: Arc<Mutex<EqSettings>>) -> Self {
         let applied = *shared.lock().unwrap_or_else(|error| error.into_inner());
         let mut source = Self {
             inner,
@@ -5910,7 +6270,7 @@ impl EqSource {
     }
 }
 
-impl Iterator for EqSource {
+impl<S: rodio::Source<Item = f32>> Iterator for EqSource<S> {
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
@@ -5939,7 +6299,7 @@ impl Iterator for EqSource {
     }
 }
 
-impl rodio::Source for EqSource {
+impl<S: rodio::Source<Item = f32>> rodio::Source for EqSource<S> {
     fn current_frame_len(&self) -> Option<usize> {
         None
     }
@@ -5965,106 +6325,16 @@ fn select_audio_track(reader: &dyn FormatReader) -> Option<Track> {
         .cloned()
 }
 
-/// Decodifica `path` a muestras estéreo `f32`, saltando `skip_secs` segundos.
+/// Decodifica `path` entera a muestras estéreo `f32` (solo para `--check`).
 fn decode_stereo(path: &Path, skip_secs: f64) -> Option<(Vec<f32>, u32)> {
-    let mut hint = Hint::new();
-    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-        hint.with_extension(ext);
-    }
-
-    let file = std::fs::File::open(path).ok()?;
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
-    let mut probed = get_probe()
-        .format(
-            &hint,
-            mss,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
-        )
-        .ok()?;
-
-    let track = select_audio_track(&*probed.format)?;
-    let mut decoder = get_codecs()
-        .make(&track.codec_params, &Default::default())
-        .ok()?;
-
-    // Salta en el contenedor hasta cerca del punto pedido en vez de decodificar
-    // la pista entera desde el principio y tirar las muestras sobrantes. En
-    // pistas largas eso era lo que congelaba la interfaz al mover la barra.
-    let mut start_secs = 0.0_f64;
-    if skip_secs > 0.05 {
-        let time = Time::new(skip_secs as u64, skip_secs.fract());
-        if let Ok(seeked) = probed.format.seek(
-            SeekMode::Accurate,
-            SeekTo::Time {
-                time,
-                track_id: Some(track.id),
-            },
-        ) {
-            if let Some(time_base) = track.codec_params.time_base {
-                let actual = time_base.calc_time(seeked.actual_ts);
-                start_secs = actual.seconds as f64 + actual.frac;
-            }
-        }
-    }
-
-    let sample_rate = track.codec_params.sample_rate.unwrap_or(44_100);
-    let channels = track
-        .codec_params
-        .channels
-        .map(|c| c.count())
-        .unwrap_or(2)
-        .max(1);
-
-    let mut raw: Vec<f32> = Vec::new();
-    loop {
-        let packet = match probed.format.next_packet() {
-            Ok(packet) => packet,
-            Err(_) => break,
-        };
-        if packet.track_id() != track.id {
-            continue;
-        }
-        let decoded = match decoder.decode(&packet) {
-            Ok(decoded) => decoded,
-            Err(_) => break,
-        };
-        let spec = *decoded.spec();
-        let mut buffer = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
-        buffer.copy_interleaved_ref(decoded);
-        raw.extend_from_slice(buffer.samples());
-    }
-
-    if raw.is_empty() {
-        return None;
-    }
-
-    let mut stereo: Vec<f32> = Vec::with_capacity(raw.len() / channels * 2);
-    if channels == 1 {
-        for &sample in &raw {
-            stereo.push(sample);
-            stereo.push(sample);
-        }
+    let source = SymphoniaSource::open(path, skip_secs)?;
+    let sample_rate = source.sample_rate;
+    let samples: Vec<f32> = source.collect();
+    if samples.is_empty() {
+        None
     } else {
-        for frame in raw.chunks_exact(channels) {
-            stereo.push(frame[0]);
-            stereo.push(frame[1]);
-        }
+        Some((samples, sample_rate))
     }
-
-    // Si el contenedor se quedó un poco antes del punto exacto, se recortan
-    // las muestras que sobran. Si no se pudo saltar, `start_secs` es 0 y se
-    // descartan todas las anteriores, como antes.
-    let remaining = (skip_secs - start_secs).max(0.0);
-    let skip = ((remaining * sample_rate as f64) as usize).saturating_mul(2);
-    if skip >= stereo.len() {
-        return None;
-    }
-    if skip > 0 {
-        stereo.drain(..skip);
-    }
-
-    Some((stereo, sample_rate))
 }
 
 // ---------------------------------------------------------------------------
