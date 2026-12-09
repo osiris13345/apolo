@@ -306,7 +306,7 @@ impl Density {
 /// Versión de la app, tomada de `Cargo.toml`.
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Nombre de esta entrega.
-const APP_CODENAME: &str = "Prometeo";
+const APP_CODENAME: &str = "Deimos";
 
 /// Tarjeta del tablero de Inicio. El orden, la visibilidad y el ancho se
 /// guardan en `settings.txt`.

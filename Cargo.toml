@@ -1,6 +1,6 @@
 [package]
 name = "music-player"
-version = "1.5.0"
+version = "2.0.0"
 edition = "2021"
 
 [dependencies]
@@ -9,7 +9,7 @@ eframe = "0.33"
 rodio = "0.19"
 symphonia = { version = "0.5", features = ["default", "mp3", "ogg", "flac", "wav", "aac", "isomp4"] }
 lofty = "0.24"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif"] }
 # Atajos multimedia globales (X11 en Linux, Win32 en Windows).
 global-hotkey = "0.10.0"
 

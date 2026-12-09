@@ -1,13 +1,13 @@
 # Reproductor de música personalizable en Rust
 
-**Versión 1.5.0 «Prometeo»**.
+**Versión 2.0.0 «Deimos»**.
 
 ## Enlaces
 
 - **Repositorio**: <https://github.com/osiris13345/apolo>
 - **Web**: <https://osiris13345.github.io/apolo/>
-- **Descargas (release v1.5)**:
-  <https://github.com/osiris13345/apolo/releases/tag/v1.5>
+- **Descargas (release v2.0.0)**:
+  <https://github.com/osiris13345/apolo/releases/tag/v2.0.0-deimos>
 
 La web detecta tu sistema y ofrece el archivo correcto; la release trae el
 instalador de Windows (recomendado), el portable, el solo-app, el AppImage y
@@ -31,10 +31,10 @@ cargo run
 
 ## Windows
 
-La forma recomendada es el instalador de la release v1.5
-(`APOLO-1.5-windows-x86_64-setup.exe`), para **Windows 10 o posterior de 64
+La forma recomendada es el instalador de la release v2.0.0
+(`APOLO-2.0-windows-x86_64-setup.exe`), para **Windows 10 o posterior de 64
 bits**. Descárgalo desde
-<https://github.com/osiris13345/apolo/releases/tag/v1.5> o desde la web. Se instala por usuario (no pide administrador), crea el acceso del menú
+<https://github.com/osiris13345/apolo/releases/tag/v2.0.0-deimos> o desde la web. Se instala por usuario (no pide administrador), crea el acceso del menú
 Inicio y permite crear el del escritorio, y trae **yt-dlp**, **ffmpeg** y
 **ffprobe**, así que YouTube Music funciona sin instalar nada más ni tener
 Python. También deja un desinstalador en **Configuración → Aplicaciones**.
@@ -44,18 +44,18 @@ instalador no está firmado; usa **Más información → Ejecutar de todas forma
 
 ### Qué archivo enviar
 
-**Envía el instalador `dist/APOLO-1.5-windows-x86_64-setup.exe`**: un solo
+**Envía el instalador `dist/APOLO-2.0-windows-x86_64-setup.exe`**: un solo
 archivo que instala APOLO y todo lo que necesita, sin pasos extra. Las demás
 variantes son alternativas para casos concretos.
 
-- **`dist/APOLO-1.5-windows-x86_64-setup.exe`** — **recomendado**. Instala
+- **`dist/APOLO-2.0-windows-x86_64-setup.exe`** — **recomendado**. Instala
 APOLO, **yt-dlp**, **ffmpeg** y **ffprobe**, deja los accesos del menú Inicio y
 del escritorio (opcional) y añade el desinstalador en **Configuración →
 Aplicaciones**. No pide administrador.
-- **`dist/APOLO-1.5-windows-portable.zip`** (unos 138 MB) — alternativa sin
-instalar: se extrae en una carpeta y se abre `APOLO-1.5-x86_64.exe`. Trae las
+- **`dist/APOLO-2.0-windows-portable.zip`** (unos 140 MB) — alternativa sin
+instalar: se extrae en una carpeta y se abre `APOLO-2.0-x86_64.exe`. Trae las
 mismas dependencias junto al ejecutable.
-- **`dist/APOLO-1.5-windows-x86_64-solo-app.zip`** y `dist/APOLO-1.5-x86_64.exe`
+- **`dist/APOLO-2.0-windows-x86_64-solo-app.zip`** y `dist/APOLO-2.0-x86_64.exe`
 — solo el programa, para quien ya tiene `ffmpeg.exe` en el `PATH` o junto al
 `.exe`. Sin ffmpeg la música local suena, pero **YouTube Music falla** al
 convertir el audio. En ese caso el botón **Descargar yt-dlp** trae
@@ -79,11 +79,11 @@ para descargar las dependencias empaquetadas en `dist/windows-deps`.
 
 ## Linux
 
-Descarga `dist/APOLO-1.5-x86_64.AppImage`, dale permiso de ejecución y ábrelo:
+Descarga `dist/APOLO-2.0-x86_64.AppImage`, dale permiso de ejecución y ábrelo:
 no necesita instalar nada más. Si el sistema no tiene FUSE, arranca con
 `APPIMAGE_EXTRACT_AND_RUN=1`.
 
-La alternativa es `dist/APOLO-1.5-linux-x86_64.tar.gz`: contiene el binario, el
+La alternativa es `dist/APOLO-2.0-linux-x86_64.tar.gz`: contiene el binario, el
 icono y el archivo `.desktop`. Descomprime y ejecuta `./music-player`, o instala
 con los comandos de «Instalar con icono».
 

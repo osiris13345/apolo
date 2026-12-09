@@ -1,6 +1,10 @@
 # Cambios de APOLO
 
-## 2.0.0 «Deimos» (en preparación)
+## 2.0.0 «Deimos»
+
+### Identidad
+
+- Versión 2.0.0; la ventana y el panel lateral muestran «APOLO 2.0.0 · Deimos».
 
 ### Plataformas
 

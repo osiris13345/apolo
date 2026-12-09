@@ -1,7 +1,7 @@
 ; Instalador de APOLO para Windows (Inno Setup 7).
 ; Compilar desde Linux con:
 ;   wine ".../Inno Setup 7/ISCC.exe" "$(winepath -w windows/installer.iss)"
-; Antes hay que tener en dist/APOLO-1.5-x86_64.exe y en dist/windows-deps
+; Antes hay que tener en dist/APOLO-2.0-x86_64.exe y en dist/windows-deps
 ; yt-dlp.exe, ffmpeg.exe y ffprobe.exe (windows/fetch-deps.sh los descarga).
 
 #define MyAppName "APOLO"
