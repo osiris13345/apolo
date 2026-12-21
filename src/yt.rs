@@ -3,10 +3,10 @@
 // ---------------------------------------------------------------------------
 //
 // YouTube cambia a menudo y yt-dlp lo arregla con versiones nuevas. La app
-// prefiere una copia propia en su caché (`bin/yt-dlp`), que puede actualizar
-// sin sudo, y solo usa la del sistema si no existe. Una vez al día comprueba
-// si hay versión nueva; si una descarga falla con un error típico de versión
-// vieja, actualiza y reintenta una vez.
+// prefiere una copia propia en su carpeta de datos (`bin/yt-dlp`), que puede
+// actualizar sin sudo, y solo usa la del sistema si no existe. Una vez al día
+// comprueba si hay versión nueva; si una descarga falla con un error típico de
+// versión vieja, actualiza y reintenta una vez.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -18,7 +18,7 @@ pub const AVAILABLE: bool = true;
 /// De dónde sale el yt-dlp que se está usando.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Source {
-    /// Copia descargada por APOLO en su caché (se puede actualizar sin sudo).
+    /// Copia descargada por APOLO en su carpeta de datos (se puede actualizar sin sudo).
     Managed,
     /// El del sistema, encontrado en el PATH.
     System,
@@ -58,9 +58,33 @@ fn cache_root() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
+/// Carpeta donde vivía la copia gestionada cuando estaba en la caché.
+/// En Windows es la misma de siempre (`%LOCALAPPDATA%\music-player\bin`), que
+/// también usa el instalador y no es una caché que el sistema limpie.
+#[cfg(not(windows))]
+fn legacy_bin_dir() -> PathBuf {
+    cache_root().join("music-player").join("bin")
+}
+
 /// Carpeta donde vive la copia gestionada de yt-dlp.
+/// En Linux y otros Unix va a la carpeta de datos, para que los limpiadores de
+/// caché no la borren; en Windows se queda junto a las dependencias del
+/// instalador.
+#[cfg(not(windows))]
+fn bin_dir() -> PathBuf {
+    crate::data_dir().join("bin")
+}
+
+#[cfg(windows)]
 fn bin_dir() -> PathBuf {
     cache_root().join("music-player").join("bin")
+}
+
+/// Pasa la copia gestionada de la carpeta antigua de caché (Linux) a la de
+/// datos. No pisa archivos que ya existan ni falla si no hay nada que mover.
+pub fn migrate() {
+    #[cfg(not(windows))]
+    crate::move_files(&legacy_bin_dir(), &bin_dir());
 }
 
 /// Ruta de la copia gestionada (exista o no).

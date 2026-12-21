@@ -5,7 +5,7 @@
 ; yt-dlp.exe, ffmpeg.exe y ffprobe.exe (windows/fetch-deps.sh los descarga).
 
 #define MyAppName "APOLO"
-#define MyAppVersion "2.0"
+#define MyAppVersion "2.2.0"
 #define MyAppPublisher "APOLO"
 #define MyAppExeName "APOLO.exe"
 
@@ -71,7 +71,7 @@ begin
     if DirExists(LocalDir) or DirExists(RoamingDir) then
     begin
       if MsgBox('¿Eliminar también los datos de APOLO?' + #13#10 + #13#10 +
-                'Incluye ajustes, cola, listas, carátulas y caché de YouTube.' + #13#10 +
+                'Incluye ajustes, cola, listas, carátulas y pistas de YouTube.' + #13#10 +
                 'Las dependencias que instaló APOLO se eliminan con el programa.' + #13#10 +
                 'Si eliges No, tus datos se conservarán para una futura instalación.',
                 mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then

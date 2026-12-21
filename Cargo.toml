@@ -1,6 +1,6 @@
 [package]
 name = "music-player"
-version = "2.0.0"
+version = "2.2.0"
 edition = "2021"
 
 [dependencies]
@@ -12,6 +12,7 @@ lofty = "0.24"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif"] }
 # Atajos multimedia globales (X11 en Linux, Win32 en Windows).
 global-hotkey = "0.10.0"
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [
@@ -29,6 +30,8 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Console",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# Bandeja del sistema en Windows.
+tray-icon = "0.28"
 
 # MPRIS (D-Bus) es solo para Linux/Unix de escritorio: Windows no tiene bus de
 # sesión.
@@ -36,6 +39,8 @@ windows-sys = { version = "0.59", features = [
 mpris-server = "0.11.0"
 zruntime = { version = "0.2.4", features = ["helper"] }
 async-channel = "2.5.0"
+# Bandeja del sistema en Linux sin GTK (StatusNotifierItem por D-Bus).
+tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 
 [profile.release]
 opt-level = 3

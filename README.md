@@ -1,6 +1,6 @@
 # Reproductor de música personalizable en Rust
 
-**Versión 2.0.0 «Deimos»**.
+**Versión 2.2.0 «Deimos»**.
 
 ## Enlaces
 
@@ -64,11 +64,11 @@ convertir el audio. En ese caso el botón **Descargar yt-dlp** trae
 yt-dlp se comprueba solo una vez al día y se reintenta si YouTube da un error
 de versión vieja; si el sistema no tiene `curl`, la descarga usa PowerShell.
 
-Los datos y ajustes van a `%APPDATA%\music-player` y la caché de YouTube a
-`%LOCALAPPDATA%\music-player\yt`. Al desinstalar se eliminan APOLO y las
-dependencias que instaló APOLO; además pregunta si borrar también los datos de
-APOLO en `%APPDATA%\music-player` y `%LOCALAPPDATA%\music-player` (ajustes,
-listas, carátulas y caché). En Windows no hay MPRIS (D-Bus); los atajos globales,
+Los datos, los ajustes y las pistas descargadas de YouTube van a
+`%APPDATA%\music-player` (las pistas, en `yt`). Al desinstalar se eliminan APOLO
+y las dependencias que instaló APOLO; además pregunta si borrar también los
+datos de APOLO en `%APPDATA%\music-player` y `%LOCALAPPDATA%\music-player`
+(ajustes, listas, carátulas y pistas). En Windows no hay MPRIS (D-Bus); los atajos globales,
 Discord, el ecualizador y la cola funcionan igual.
 
 Para compilarlo desde Linux: `rustup target add x86_64-pc-windows-gnu`, instala
@@ -113,14 +113,28 @@ reproducción con portada, controles, progreso y volumen.
   álbum, **sin distinguir tildes ni mayúsculas** («cancion» encuentra
   «Canción»), y también filtra Álbumes, Artistas, playlists y la cola. Clic en
   una fila para reproducir; **+** la añade a la playlist seleccionada.
+- **Ahora suena**: un clic en la portada de la barra inferior abre una vista
+  con la carátula grande en el centro, título, artista, álbum y la letra
+  sincronizada. El fondo es un degradado con el color dominante de la portada
+  que se oscurece hacia abajo, y se vuelve con «← Volver» o `Esc`. La barra
+  inferior sigue abajo con los controles, el progreso y el volumen.
+  A la derecha hay una **cola lateral** con las pistas que vienen después de la
+  actual; un clic salta a esa pista. El botón **Cola** / **Ocultar cola** la
+  muestra u oculta y se guarda en `settings.txt` (`now_queue=0|1`). El botón
+  **♡ Favorito** marca o quita de favoritos la pista que suena, y `F11` alterna
+  la pantalla completa (`Esc` sale primero de pantalla completa y después
+  cierra la vista).
 - **Playlists**: se crean desde el campo «Nueva playlist…» del panel lateral,
   se abren con un clic y se borran con el icono de papelera. La cabecera de la
   playlist reproduce todo con el botón redondo o en aleatorio.
 - **Álbumes** y **Artistas**: portadas agrupadas; al abrir una se ven sus
   pistas y el botón redondo reproduce el grupo entero.
 - **Cola de reproducción**: lo que va a sonar. Las filas se **arrastran** para
-  reordenarlas, y cada una tiene ↑, ↓ y ✕ (si quitas la que suena, la música se
-  detiene). Desde aquí se **guarda la cola como `.m3u`** o se **añaden las
+  reordenarlas, y cada una tiene un botón para **fijarla como siguiente**, ↑, ↓ y
+  ✕ (si quitas la que suena, la música se detiene). En el menú de cada pista
+  (botón derecho, en Biblioteca y playlists) están **Reproducir a continuación**
+  (la pone justo detrás de la que suena) y **Añadir al final de la cola** (no la
+  repite si ya está). Desde aquí se **guarda la cola como `.m3u`** o se **añaden las
   pistas de una lista M3U** con el campo de ruta y los botones de al lado. La
   cola, la pista, el segundo y el estado de reproducción se guardan solos (al
   pausar y cada 3 s mientras suena).
@@ -129,20 +143,53 @@ reproducción con portada, controles, progreso y volumen.
   reproducirlas, añadirlas a la playlist abierta o quitarlas de la biblioteca
   (sin borrar los archivos).
 - **Temporizador de apagado**: el reloj de la barra inferior detiene la música
-  a los 5, 10, 15, 30, 45, 60 o 90 minutos, con cuenta atrás.
+  a los 5, 10, 15, 30, 45, 60 o 90 minutos, con cuenta atrás. En los últimos
+  8 segundos el volumen baja poco a poco antes de parar.
+- **Carpetas vigiladas**: en «Más» (barra lateral) se añaden carpetas con
+  **Vigilar**. APOLO las escanea al abrirse y cada 30 s, y añade lo que
+  aparezca sin repetir lo que ya está. La lista se guarda en `settings.txt`
+  (`folders=carpeta1|carpeta2`); **Quitar** deja de vigilar sin borrar nada de
+  la biblioteca. Se entiende `~/` como la carpeta personal. La casilla **Incluir
+  subcarpetas** (activada por defecto) decide si el escaneo entra en las
+  subcarpetas; se guarda como `watch_subfolders=0|1` en `settings.txt`. Al
+  terminar un escaneo con pistas nuevas aparece el aviso «3 pistas nuevas en
+  Carpetas vigiladas».
+- **Copia de seguridad**: en «Más» hay un campo de ruta y los botones **Exportar
+  copia** e **Importar copia**. La copia es un `.zip` con `library.txt`,
+  `playlists.txt`, `queue.txt`, `settings.txt`, `audio.txt`, `favorites.txt`,
+  `stats.txt`, `history.txt` y la carpeta `lyrics/`. Si la ruta se deja vacía
+  se usa `apolo-copia.zip` en la carpeta de datos. Al importar se pide
+  confirmación antes de sustituir los datos.
+- **Carátula automática**: el editor de etiquetas tiene **Buscar carátula**, y
+  en «Más» está **Buscar carátulas que faltan**. Buscan por título y artista en
+  la [API pública de iTunes Search](https://itunes.apple.com) (sin clave) y
+  guardan la imagen en `<pista>.jpg`, junto al archivo. Solo rellenan pistas
+  sin carátula; nunca sustituyen una que ya existe.
+- **Letras**: el menú ⋯ de cada fila (botón derecho) abre **Ver letras**. Si el
+  archivo tiene un `.lrc` o `.txt` al lado, o letras en sus etiquetas, se usan
+  esas. Si no, APOLO las busca en [LRCLIB](https://lrclib.net) y guarda la copia
+  en `lyrics/` dentro de la carpeta de datos. Con letra sincronizada se resalta
+  la línea que suena y la ventana se desplaza sola.
 - **YouTube Music**: buscador, importador de enlaces y resultados; al pulsar un
   resultado se descarga (con su carátula) y empieza a sonar.
 - **Controles**: anterior, play/pausa, siguiente, parar, repetir (`off` →
   `todas` → `una`), aleatorio y volumen. La barra de progreso permite buscar
   dentro de la pista. El botón de ecualizador de la barra abre los ajustes de
   audio.
+- **Bandeja del sistema**: APOLO pone un icono en la bandeja con un menú:
+  **Mostrar APOLO**, **Anterior**, **Reproducir** o **Pausa**, **Siguiente** y
+  **Salir**. Un clic en el icono abre la ventana. En Linux usa
+  StatusNotifierItem por D-Bus (sin GTK); si el escritorio no tiene bandeja, la
+  app sigue funcionando igual.
 - **Teclas multimedia** del teclado (play/pausa, anterior, siguiente, parar)
   funcionan aunque la ventana no tenga el foco. Con la ventana activa: `Espacio`
   reproduce o pausa, `Ctrl+←`/`Ctrl+→` cambian de pista, `Ctrl+↑`/`Ctrl+↓` suben
   o bajan el volumen y `Ctrl+F` enfoca el buscador. Además `←`/`→` mueven 5 s
   (con `Shift`, 30 s), `S` activa el aleatorio, `R` cambia el modo de repetición,
-  `T` alterna tema claro/oscuro, `1`–`6` abren Inicio, Biblioteca, Álbumes,
-  Artistas, Cola e Historial, y `Esc` cierra el ecualizador.
+  `T` alterna tema claro/oscuro, `F11` alterna pantalla completa, `1`–`6` abren
+  Inicio, Biblioteca, Álbumes, Artistas, Cola e Historial, y `Esc` sale de
+  pantalla completa, cierra la vista «Ahora suena», el ecualizador y la ventana
+  de atajos.
 - Los iconos están **dibujados con vectores** (no son emoji), con animación de
   hover; la pista que suena muestra un **ecualizador animado**.
 - La **biblioteca**, las **playlists**, la **cola** y los ajustes de audio se
@@ -182,12 +229,29 @@ funcionando sin MPRIS.
 
 El botón de ecualizador de la barra inferior abre la ventana **Audio**:
 
-- **Ecualizador** de 5 bandas (60 Hz, 230 Hz, 910 Hz, 3,5 kHz y 14 kHz) con
-  filtros biquad y preajustes *Plano*, *Graves*, *Voz* y *Rock*. Viene
-  desactivado y, así, el sonido es exactamente el del archivo.
+- **Ecualizador** de 10 bandas (31 Hz, 62 Hz, 125 Hz, 250 Hz, 500 Hz, 1 kHz,
+  2 kHz, 4 kHz, 8 kHz y 16 kHz) con filtros biquad y preajustes *Plano*,
+  *Graves*, *Voz* y *Rock*. Viene desactivado y, así, el sonido es exactamente
+  el del archivo. Con el nombre escrito se puede **Guardar preajuste**; los
+  preajustes propios aparecen en la lista y se borran con ✕. Se guardan en
+  `audio.txt` (`preset=Nombre|x,x,…`). Si `audio.txt` viene de la versión de
+  5 bandas, sus ganancias se pasan solas a las 10 bandas al abrir.
 - **Fundido cruzado** de 0 a 12 s entre pistas; en 0 está desactivado. Durante
   el fundido se mezclan la pista que acaba y la siguiente en la cola, sin
   cortes.
+- **Normalización de volumen**: con **Igualar el volumen entre pistas** activado,
+  cada pista suena con la ganancia de su etiqueta ReplayGain, así que no hay
+  saltos de volumen entre canciones. Viene desactivada y se guarda como
+  `normalize=on` en `audio.txt`. Las pistas sin etiqueta no cambian.
+
+## Registro de errores
+
+Los avisos que aparecen en el panel lateral se copian también a `errores.log`,
+con fecha y hora en UTC. Está en la carpeta de datos
+(`~/.local/share/music-player/errores.log` en Linux y
+`%APPDATA%\music-player\errores.log` en Windows). Al llegar a 512 KB rota a
+`errores.log.1`, y los pánicos quedan anotados con su mensaje y ubicación. Al
+pasar el ratón por un aviso se muestra la ruta del archivo.
 
 ## Apariencia
 
@@ -235,13 +299,18 @@ como icono de la ventana.
 La sección **YouTube Music** busca con [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 (usa el `yt-dlp` del sistema o una copia propia; `ffmpeg` sí debe estar
 instalado) y reproduce al pulsar un resultado.
-La primera vez que suena una pista se descarga a `~/.cache/music-player/yt` en
-m4a (AAC); después queda en caché y funciona con seek y salto automático como
-cualquier archivo local.
+La primera vez que suena una pista se descarga a `~/.local/share/music-player/yt`
+en m4a (AAC); después queda guardada y funciona con seek y salto automático como
+cualquier archivo local. Esa carpeta no es la caché del sistema: los limpiadores
+de caché no borran las pistas. Las descargas antiguas de `~/.cache/music-player/yt`
+se mueven solas al abrir APOLO.
 
 Con **Importar** puedes pegar la URL de una playlist, un álbum o una canción
-(hasta 100 pistas): se resuelve el enlace, se descargan todas en segundo plano y
-van apareciendo en la cola mientras se muestra `Importando 3/12…`.
+(hasta 100 pistas): se resuelve el enlace, se descargan hasta 3 a la vez en
+segundo plano y van apareciendo en la cola en el orden de la lista mientras se
+muestra `Importando 3/12…`. Si una descarga falla, se reintenta una vez a los
+2 s. El botón **Cancelar** detiene la importación: no empiezan descargas nuevas
+y las pistas ya descargadas se conservan.
 
 > YouTube Music no tiene API pública: esta integración usa yt-dlp, va contra los
 > Términos de Servicio de YouTube y puede dejar de funcionar si YouTube cambia
@@ -256,9 +325,11 @@ mantienen al reabrir la app.
 ### yt-dlp al día sin sudo
 
 YouTube cambia a menudo y deja viejo a yt-dlp. APOLO puede usar su propia copia
-en `~/.cache/music-player/bin/yt-dlp`, que se descarga con **Descargar yt-dlp**
-desde la sección de YouTube (sin sudo) y, si existe, se prefiere a la del
-sistema. Una vez al día comprueba si hay versión nueva con `yt-dlp -U` al
+en `~/.local/share/music-player/bin/yt-dlp` (en Windows,
+`%LOCALAPPDATA%\music-player\bin\yt-dlp.exe`), que se descarga con **Descargar
+yt-dlp** desde la sección de YouTube (sin sudo) y, si existe, se prefiere a la
+del sistema. La copia antigua de `~/.cache/music-player/bin` se mueve sola al
+abrir APOLO. Una vez al día comprueba si hay versión nueva con `yt-dlp -U` al
 arrancar, sin bloquear la interfaz; el botón **Actualizar** permite forzarlo.
 Si una descarga o búsqueda falla con un error típico de versión vieja («Sign in
 to confirm you're not a bot», «unable to extract», nsig, PO token, 403…),
@@ -315,8 +386,14 @@ principio a fin comprobando el salto automático de pista, el fundido cruzado,
 la persistencia de la cola (incluidos el segundo y la pausa, y el formato
 antiguo), la búsqueda sin tildes ni mayúsculas, del ecualizador y de la
 apariencia (tema, acento, densidad y ventana), y que el filtro realza la banda
-que se le pide. También registra un reproductor MPRIS de prueba en el bus de
-sesión (si no hay bus, lo omite). También informa de la versión y el origen de
+que se le pide. También prueba el análisis de un `.lrc`, la línea activa, la
+ganancia ReplayGain y la escritura del registro de errores. Registra un
+reproductor MPRIS de prueba en el bus de
+sesión (si no hay bus, lo omite). Además comprueba la cola («a continuación»,
+«al final», «fijar la siguiente»), cancelar la importación, la cola lateral y el
+favorito de «Ahora suena», las subcarpetas y el aviso de las carpetas
+vigiladas, el ecualizador de 10 bandas con preajustes propios, la carátula de
+iTunes y exportar e importar la copia de seguridad. También informa de la versión y el origen de
 `yt-dlp` y comprueba que reconoce los errores de versión vieja. Si `yt-dlp` está
 instalado, además busca en YouTube Music y descarga y decodifica la primera
 pista. Sale con código 1 si algo falla. La carpeta incluye dos WAV de prueba
