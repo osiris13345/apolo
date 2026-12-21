@@ -6,12 +6,11 @@
 
 - **Repositorio**: <https://github.com/osiris13345/apolo>
 - **Web**: <https://osiris13345.github.io/apolo/>
-- **Descargas (release v2.0.0)**:
-  <https://github.com/osiris13345/apolo/releases/tag/v2.0.0-deimos>
+- **Descargas (release v2.2.0)**:
+  <https://github.com/osiris13345/apolo/releases/tag/v2.2.0-deimos>
 
 La web detecta tu sistema y ofrece el archivo correcto; la release trae el
-instalador de Windows (recomendado), el portable, el solo-app, el AppImage y
-el tar.gz de Linux.
+instalador de Windows (recomendado), el ejecutable suelto y el tar.gz de Linux.
 
 Reproductor de escritorio en Rust basado en:
 
@@ -31,10 +30,10 @@ cargo run
 
 ## Windows
 
-La forma recomendada es el instalador de la release v2.0.0
-(`APOLO-2.0-windows-x86_64-setup.exe`), para **Windows 10 o posterior de 64
+La forma recomendada es el instalador de la release v2.2.0
+(`APOLO-2.2-windows-x86_64-setup.exe`), para **Windows 10 o posterior de 64
 bits**. Descárgalo desde
-<https://github.com/osiris13345/apolo/releases/tag/v2.0.0-deimos> o desde la web. Se instala por usuario (no pide administrador), crea el acceso del menú
+<https://github.com/osiris13345/apolo/releases/tag/v2.2.0-deimos> o desde la web. Se instala por usuario (no pide administrador), crea el acceso del menú
 Inicio y permite crear el del escritorio, y trae **yt-dlp**, **ffmpeg** y
 **ffprobe**, así que YouTube Music funciona sin instalar nada más ni tener
 Python. También deja un desinstalador en **Configuración → Aplicaciones**.
@@ -44,22 +43,18 @@ instalador no está firmado; usa **Más información → Ejecutar de todas forma
 
 ### Qué archivo enviar
 
-**Envía el instalador `dist/APOLO-2.0-windows-x86_64-setup.exe`**: un solo
-archivo que instala APOLO y todo lo que necesita, sin pasos extra. Las demás
-variantes son alternativas para casos concretos.
+**Envía el instalador `dist/APOLO-2.2-windows-x86_64-setup.exe`**: un solo
+archivo que instala APOLO y todo lo que necesita, sin pasos extra. El
+ejecutable suelto es la alternativa para casos concretos.
 
-- **`dist/APOLO-2.0-windows-x86_64-setup.exe`** — **recomendado**. Instala
+- **`dist/APOLO-2.2-windows-x86_64-setup.exe`** — **recomendado**. Instala
 APOLO, **yt-dlp**, **ffmpeg** y **ffprobe**, deja los accesos del menú Inicio y
 del escritorio (opcional) y añade el desinstalador en **Configuración →
 Aplicaciones**. No pide administrador.
-- **`dist/APOLO-2.0-windows-portable.zip`** (unos 140 MB) — alternativa sin
-instalar: se extrae en una carpeta y se abre `APOLO-2.0-x86_64.exe`. Trae las
-mismas dependencias junto al ejecutable.
-- **`dist/APOLO-2.0-windows-x86_64-solo-app.zip`** y `dist/APOLO-2.0-x86_64.exe`
-— solo el programa, para quien ya tiene `ffmpeg.exe` en el `PATH` o junto al
-`.exe`. Sin ffmpeg la música local suena, pero **YouTube Music falla** al
-convertir el audio. En ese caso el botón **Descargar yt-dlp** trae
-`yt-dlp.exe` a `%LOCALAPPDATA%\music-player\bin`.
+- **`dist/APOLO-2.2-x86_64.exe`** — solo el programa, para quien ya tiene
+`ffmpeg.exe` en el `PATH` o junto al `.exe`. Sin ffmpeg la música local suena,
+pero **YouTube Music falla** al convertir el audio. En ese caso el botón
+**Descargar yt-dlp** trae `yt-dlp.exe` a `%LOCALAPPDATA%\music-player\bin`.
 
 yt-dlp se comprueba solo una vez al día y se reintenta si YouTube da un error
 de versión vieja; si el sistema no tiene `curl`, la descarga usa PowerShell.
@@ -79,17 +74,12 @@ para descargar las dependencias empaquetadas en `dist/windows-deps`.
 
 ## Linux
 
-Descarga `dist/APOLO-2.0-x86_64.AppImage`, dale permiso de ejecución y ábrelo:
-no necesita instalar nada más. Si el sistema no tiene FUSE, arranca con
-`APPIMAGE_EXTRACT_AND_RUN=1`.
+Descarga `dist/APOLO-2.2-linux-x86_64.tar.gz`: contiene el binario, el icono y el
+archivo `.desktop`. Descomprime y ejecuta `./music-player`, o instala con los
+comandos de «Instalar con icono».
 
-La alternativa es `dist/APOLO-2.0-linux-x86_64.tar.gz`: contiene el binario, el
-icono y el archivo `.desktop`. Descomprime y ejecuta `./music-player`, o instala
-con los comandos de «Instalar con icono».
-
-El AppImage y el tar traen solo APOLO: para YouTube Music necesitas `yt-dlp` y
-`ffmpeg` en el sistema (el botón **Descargar yt-dlp** instala la copia propia sin
-sudo).
+El tar trae solo APOLO: para YouTube Music necesitas `yt-dlp` y `ffmpeg` en el
+sistema (el botón **Descargar yt-dlp** instala la copia propia sin sudo).
 
 ## Uso
 
