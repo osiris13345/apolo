@@ -15,14 +15,14 @@
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="APOLO 2.0 «Deimos», reproductor de música en Rust para Windows y Linux">
+  <meta property="og:image:alt" content="APOLO 2.2 «Deimos», reproductor de música en Rust para Windows y Linux">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@APOLO_Deb">
   <meta name="twitter:creator" content="@APOLO_Deb">
   <meta name="twitter:title" content="APOLO — reproductor de música en Rust">
   <meta name="twitter:description" content="Tu música, tus listas y YouTube Music en una sola ventana. Windows y Linux.">
   <meta name="twitter:image" content="https://osiris13345.github.io/apolo/assets/og-apolo.png">
-  <meta name="twitter:image:alt" content="APOLO 2.0 «Deimos», reproductor de música en Rust para Windows y Linux">
+  <meta name="twitter:image:alt" content="APOLO 2.2 «Deimos», reproductor de música en Rust para Windows y Linux">
   <meta name="theme-color" content="#0a0a13">
   <link rel="canonical" href="https://osiris13345.github.io/apolo/">
   <link rel="icon" href="assets/apolo-logo-violeta.png">
@@ -453,7 +453,7 @@
       <a class="brand" href="#top">
         <img src="assets/apolo-logo-violeta.png" alt="" width="32" height="32">
         <span>APOLO</span>
-        <small>2.0 Deimos</small>
+        <small>2.2 Deimos</small>
       </a>
       <ul class="nav-links">
         <li><a href="#descargas">Descargas</a></li>
@@ -470,7 +470,7 @@
   <main id="contenido">
     <section class="hero" id="top">
       <div class="wrap inner">
-        <span class="pill"><span class="dot"></span>2.0 «Deimos» · Windows y Linux</span>
+        <span class="pill"><span class="dot"></span>2.2 «Deimos» · Windows y Linux</span>
         <h1>Tu música suena mejor cuando es <em>tuya</em>.</h1>
         <p class="lede">
           Reproductor de escritorio escrito en Rust: abre tu biblioteca al instante, suena sin
@@ -521,10 +521,10 @@
         <div class="dl-grid">
           <div class="dl-main">
             <div class="dl-top">
-              <span class="pill" id="rel-version">2.0.0</span>
+              <span class="pill" id="rel-version">2.2.0</span>
               <span id="rel-date">Deimos</span>
             </div>
-            <h3 id="rel-title">APOLO 2.0 «Deimos»</h3>
+            <h3 id="rel-title">APOLO 2.2 «Deimos»</h3>
             <p>Reproductor completo, sin registro. Elige tu plataforma y descarga el archivo que corresponde.</p>
             <p class="note" id="repo-note">
               Vista de prueba: falta indicar el repositorio en <code>const REPO</code> para que
@@ -578,7 +578,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
           <article class="feature">
             <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 17V7m5 10V9m5 8V5m5 12V11"/></svg></div>
             <h3>A tu oído</h3>
-            <p>Ecualizador, crossfade y velocidad, con temas claro y oscuro de seis acentos.</p>
+            <p>Ecualizador de 10 bandas con preajustes propios, crossfade y velocidad, con temas claro y oscuro de seis acentos.</p>
           </article>
           <article class="feature">
             <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12h6"/></svg></div>
@@ -587,8 +587,8 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
           </article>
           <article class="feature">
             <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 4h8a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z"/><path d="M9 10h6M9 14h4"/></svg></div>
-            <h3>Discord y MPRIS</h3>
-            <p>Estado «escuchando» en Discord y controles del sistema en Linux, sin plugins externos.</p>
+            <h3>Discord, MPRIS y bandeja</h3>
+            <p>Estado «escuchando» en Discord, controles del sistema en Linux y mini-reproductor en la bandeja, sin plugins externos.</p>
           </article>
         </div>
       </div>
@@ -599,31 +599,32 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
         <div class="section-head">
           <div>
             <p class="kicker">Destacado</p>
-            <h2>Lo que llegó en la 2.0.</h2>
+            <h2>Lo que llegó en la 2.2.</h2>
           </div>
           <p>Cuatro cosas concretas de esta versión, tal como están en el registro de cambios.</p>
         </div>
 
         <div class="featured-big">
           <div class="art">
-            <div class="badge-big"><b>2.0</b> Deimos</div>
+            <div class="badge-big"><b>2.2</b> Deimos</div>
           </div>
           <div class="body">
             <span class="tag">Lo más grande de la versión</span>
-            <h3>SMTC, portadas y letras</h3>
+            <h3>Ecualizador de 10 bandas, copias y bandeja</h3>
             <p>
-              Controles del sistema en Windows, carátulas sin distorsión, favoritos y ordenación
-              de la biblioteca, visor de letras y editor de etiquetas y carátula incrustada.
+              El ecualizador ahora tiene 10 bandas y preajustes propios, la copia de seguridad se
+              exporta e importa en un zip, las carátulas que faltan se buscan solas y APOLO vive
+              también en la bandeja del sistema.
             </p>
             <ul>
-              <li>SMTC en Windows: metadatos, play/pause, siguiente/anterior y línea de tiempo.</li>
-              <li>Portadas con Lanczos3 a 1024×1024 y miniaturas a 128 px, sin deformar.</li>
-              <li>Favoritos persistentes, ordenación por título/artista/álbum/duración y letras (.lrc/.txt o incrustadas).</li>
+              <li>Ecualizador de 10 bandas (31 Hz a 16 kHz) con preajustes propios; los ajustes de 5 bandas se convierten al abrir.</li>
+              <li>Copia de seguridad en zip de biblioteca, listas, cola, ajustes, historial y letras, con confirmación al importar.</li>
+              <li>Carátula automática desde iTunes, «Ahora suena» con cola lateral y F11, y mini-reproductor en la bandeja.</li>
             </ul>
             <div class="row">
               <a class="btn btn-primary" href="#descargas">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-                Probar la 2.0
+                Probar la 2.2
               </a>
               <a class="btn btn-ghost" href="#novedades">Ver todo el changelog</a>
             </div>
@@ -632,16 +633,16 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
 
         <div class="tiles">
           <article class="tile">
-            <div class="cover c2"><div><strong>500</strong><small>reproducciones</small></div></div>
-            <div class="info"><strong>Historial</strong><small>Se guarda con hora; repetir una pista solo la sube</small></div>
+            <div class="cover c2"><div><strong>10</strong><small>bandas</small></div></div>
+            <div class="info"><strong>Ecualizador</strong><small>De 31 Hz a 16 kHz, con preajustes fijos y propios</small></div>
           </article>
           <article class="tile">
-            <div class="cover c3"><div><strong>1–6</strong><small>atajos</small></div></div>
-            <div class="info"><strong>Teclado</strong><small>Espacio, Ctrl+←/→, S, R, T y salto de 5 o 30 s</small></div>
+            <div class="cover c3"><div><strong>ZIP</strong><small>copia</small></div></div>
+            <div class="info"><strong>Copia de seguridad</strong><small>Exporta e importa tus datos con un clic</small></div>
           </article>
           <article class="tile">
-            <div class="cover c4"><div><strong>90 min</strong><small>temporizador</small></div></div>
-            <div class="info"><strong>Apagado automático</strong><small>De 5 a 90 minutos, con cuenta atrás visible</small></div>
+            <div class="cover c4"><div><strong>F11</strong><small>pantalla completa</small></div></div>
+            <div class="info"><strong>Ahora suena</strong><small>Cola lateral, Esc para volver y botón de favorito</small></div>
           </article>
         </div>
       </div>
@@ -697,6 +698,20 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
           <article class="release">
             <div class="ver">
               <span class="badge">Actual</span>
+              <strong>2.2.0 «Deimos»</strong>
+              <time>21 dic 2026</time>
+            </div>
+            <ul>
+              <li>Ecualizador de 10 bandas con preajustes propios y conversión de los de 5 bandas.</li>
+              <li>Copia de seguridad en zip: exportar e importar biblioteca, listas, cola y ajustes.</li>
+              <li>Carátula automática desde iTunes Search para las pistas sin portada.</li>
+              <li>Vista «Ahora suena» con cola lateral, F11 y botón de favorito.</li>
+              <li>Mini-reproductor en la bandeja del sistema y cancelar importaciones de YouTube.</li>
+            </ul>
+          </article>
+          <article class="release">
+            <div class="ver">
+              <span class="badge old">Anterior</span>
               <strong>2.0.0 «Deimos»</strong>
               <time>6 dic 2026</time>
             </div>
@@ -738,7 +753,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
         <div class="mock" role="img" aria-label="Esquema de la ventana de APOLO: barra lateral con Inicio, Biblioteca, Álbumes, Artistas, Cola, Historial y YouTube Music; tarjetas de Inicio y barra de reproducción">
           <div class="bar">
             <div class="dots"><i></i><i></i><i></i></div>
-            <span class="title">APOLO <b>2.0.0 · Deimos</b></span>
+            <span class="title">APOLO <b>2.2.0 · Deimos</b></span>
           </div>
           <div class="body">
             <nav class="side">
@@ -870,7 +885,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
           <div class="glossary-item"><dt>Cola</dt><dd>El orden en que se van a reproducir las pistas. Puedes reordenarla arrastrando.</dd></div>
           <div class="glossary-item"><dt>Aleatorio (shuffle)</dt><dd>Reproduce las pistas en orden desordenado, sin repetir hasta que todas suenen una vez.</dd></div>
           <div class="glossary-item"><dt>Repetir (repeat)</dt><dd>Vuelve a sonar la pista actual (uno) o toda la cola (todos) al terminar.</dd></div>
-          <div class="glossary-item"><dt>Ecualizador</dt><dd>Ajusta graves, medios y agudos. Incluye preajustes (rock, pop, clásico…) y control manual.</dd></div>
+          <div class="glossary-item"><dt>Ecualizador</dt><dd>Diez bandas, de graves a agudos. Incluye preajustes fijos, preajustes propios y control manual.</dd></div>
           <div class="glossary-item"><dt>Volumen</dt><dd>Nivel de sonido general del reproductor.</dd></div>
           <div class="glossary-item"><dt>Portada</dt><dd>Imagen del álbum incrustada en el archivo o descargada de YouTube. Si no hay, APOLO genera una con las iniciales.</dd></div>
           <div class="glossary-item"><dt>Búsqueda</dt><dd>Filtra al instante por título, artista o álbum, sin distinguir tildes ni mayúsculas.</dd></div>
@@ -896,7 +911,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
         <a href="https://x.com/APOLO_Deb" target="_blank" rel="noopener me">X</a>
         <a id="footer-repo" href="#" target="_blank" rel="noopener" hidden>GitHub</a>
       </nav>
-      <span style="margin-left:auto">2.0 «Deimos» · hecho con Rust</span>
+      <span style="margin-left:auto">2.2 «Deimos» · hecho con Rust</span>
     </div>
   </footer>
 
@@ -908,13 +923,12 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
     const REPO = "osiris13345/apolo";
 
     const FALLBACK = {
-      version: "2.0.0",
-      title: "APOLO 2.0 «Deimos»",
+      version: "2.2.0",
+      title: "APOLO 2.2 «Deimos»",
       date: "Deimos",
       assets: [
-        { name: "APOLO-2.0-windows-x86_64-setup.exe", size: "110 MB", label: "Instalador · recomendado", platform: "windows" },
-        { name: "APOLO-2.0-x86_64.AppImage", size: "6,9 MB", label: "AppImage para Linux", platform: "linux" },
-        { name: "APOLO-2.0-x86_64.exe", size: "8,7 MB", label: "Ejecutable suelto de Windows", platform: "windows" }
+        { name: "APOLO-2.2-windows-x86_64-setup.exe", size: "110 MB", label: "Instalador · recomendado", platform: "windows" },
+        { name: "APOLO-2.2-x86_64.exe", size: "9,4 MB", label: "Ejecutable suelto de Windows", platform: "windows" }
       ]
     };
 
