@@ -1,5 +1,17 @@
 # Cambios de APOLO
 
+## 2.2.3 «Deimos»
+
+### Interfaz
+
+- Ventana «Audio» (ecualizador): «Nombre del preajuste…» y «Guardar preajuste» pasan a una fila propia a todo el ancho; el campo ya no se corta.
+- El botón ✕ para borrar un preajuste propio usa el mismo estilo rojo que otras acciones destructivas.
+- Rieles de los deslizadores visibles también en temas claros, y separadores entre ecualizador, fundido y normalización.
+
+### Todo lo demás
+
+- Igual que la 2.2.2.
+
 ## 2.2.2 «Deimos»
 
 ### Interfaz

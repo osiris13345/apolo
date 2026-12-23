@@ -5208,6 +5208,10 @@ impl App {
                     changed = true;
                 }
                 ui.add_space(8.0);
+                // Rieles de los deslizadores visibles también en temas claros.
+                let old_rail = ui.visuals().widgets.inactive.bg_fill;
+                ui.visuals_mut().widgets.inactive.bg_fill =
+                    self.theme.text_secondary.gamma_multiply(0.5);
                 ui.horizontal(|ui| {
                     for (index, label) in EQ_LABELS.iter().enumerate() {
                         ui.vertical(|ui| {
@@ -5265,8 +5269,7 @@ impl App {
                                         gains = preset.gains;
                                         changed = true;
                                     }
-                                    if ui
-                                        .small_button("✕")
+                                    if danger_chip(ui, "✕")
                                         .on_hover_text("Borrar preajuste")
                                         .clicked()
                                     {
@@ -5279,39 +5282,52 @@ impl App {
                                 presets_changed = true;
                             }
                         }
-                        ui.add_space(4.0);
-                        ui.horizontal(|ui| {
+                    });
+                });
+                ui.visuals_mut().widgets.inactive.bg_fill = old_rail;
+
+                // Guardar preajuste: fila propia a todo el ancho, con el campo
+                // y el botón sin apretarse contra el borde.
+                ui.add_space(8.0);
+                let field_width = (ui.available_width() - 178.0).max(140.0);
+                ui.horizontal(|ui| {
+                    egui::Frame::new()
+                        .fill(self.theme.card_background)
+                        .stroke(egui::Stroke::new(
+                            1.0_f32,
+                            self.theme.text.gamma_multiply(0.20),
+                        ))
+                        .corner_radius(egui::CornerRadius::same(9))
+                        .inner_margin(egui::Margin::symmetric(10, 5))
+                        .show(ui, |ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.eq_preset_input)
                                     .hint_text("Nombre del preajuste…")
-                                    .desired_width(120.0),
+                                    .desired_width(field_width)
+                                    .frame(false),
                             );
-                            if appearance_chip(
-                                ui,
-                                "Guardar preajuste",
-                                false,
-                                self.theme.accent,
-                                &self.theme,
-                            )
-                            .clicked()
-                            {
-                                if upsert_eq_preset(
-                                    &mut presets,
-                                    &self.eq_preset_input,
-                                    gains,
-                                ) {
-                                    self.eq_preset_input.clear();
-                                    presets_changed = true;
-                                } else {
-                                    self.status = Some(String::from(
-                                        "Escribe un nombre para el preajuste.",
-                                    ));
-                                }
-                            }
                         });
-                    });
+                    if appearance_chip(
+                        ui,
+                        "Guardar preajuste",
+                        false,
+                        self.theme.accent,
+                        &self.theme,
+                    )
+                    .clicked()
+                    {
+                        if upsert_eq_preset(&mut presets, &self.eq_preset_input, gains) {
+                            self.eq_preset_input.clear();
+                            presets_changed = true;
+                        } else {
+                            self.status =
+                                Some(String::from("Escribe un nombre para el preajuste."));
+                        }
+                    }
                 });
-                ui.add_space(10.0);
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(2.0);
                 ui.label(
                     RichText::new("FUNDIDO CRUZADO")
                         .size(9.0)
@@ -5337,7 +5353,9 @@ impl App {
                     .size(9.5)
                     .color(self.theme.text_secondary),
                 );
-                ui.add_space(10.0);
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(2.0);
                 ui.label(
                     RichText::new("NORMALIZACIÓN DE VOLUMEN")
                         .size(9.0)
