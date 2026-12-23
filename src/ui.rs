@@ -2453,11 +2453,21 @@ impl App {
                                 ),
                                 None => String::from("Temporizador de apagado"),
                             };
-                            if ui.button(timer_label).clicked() {
+                            if appearance_chip(ui, &timer_label, false, self.theme.accent, &self.theme)
+                                .clicked()
+                            {
                                 self.sleep_window = !self.sleep_window;
                                 ui.close();
                             }
-                            if ui.button("Ecualizador y fundido cruzado").clicked() {
+                            if appearance_chip(
+                                ui,
+                                "Ecualizador y fundido cruzado",
+                                false,
+                                self.theme.accent,
+                                &self.theme,
+                            )
+                            .clicked()
+                            {
                                 self.eq_window = !self.eq_window;
                                 ui.close();
                             }
@@ -4105,20 +4115,28 @@ impl App {
             return;
         }
 
-        // Ordenación de la biblioteca.
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Ordenar:")
-                    .size(9.5)
-                    .color(self.theme.text_secondary),
-            );
-            for (mode, label) in [(0u8, "Título"), (1, "Artista"), (2, "Álbum"), (3, "Duración")] {
-                let selected = self.sort_mode == mode;
-                if appearance_chip(ui, label, selected, self.theme.accent, &self.theme).clicked() {
-                    actions.push(Action::SetSortMode(mode));
-                }
-            }
-        });
+        // Ordenación de la biblioteca, sobre tarjeta para leerse sobre la foto.
+        egui::Frame::new()
+            .fill(self.theme.card_background)
+            .corner_radius(egui::CornerRadius::same(9))
+            .inner_margin(egui::Margin::symmetric(10, 5))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Ordenar:")
+                            .size(10.0)
+                            .color(self.theme.text_secondary),
+                    );
+                    for (mode, label) in [(0u8, "Título"), (1, "Artista"), (2, "Álbum"), (3, "Duración")] {
+                        let selected = self.sort_mode == mode;
+                        if appearance_chip(ui, label, selected, self.theme.accent, &self.theme)
+                            .clicked()
+                        {
+                            actions.push(Action::SetSortMode(mode));
+                        }
+                    }
+                });
+            });
         ui.add_space(4.0);
         self.track_list(ui, &rows, actions);
     }
@@ -4367,44 +4385,50 @@ impl App {
             actions,
         );
 
-        // Estado de yt-dlp y botón para actualizarlo o instalarlo.
-        ui.horizontal(|ui| {
-            let source = if self.yt_managed {
-                "copia de APOLO"
-            } else {
-                "sistema"
-            };
-            let text = if self.yt_updating {
-                String::from("Actualizando yt-dlp…")
-            } else if self.yt_ok {
-                match &self.yt_version {
-                    Some(version) => format!("yt-dlp {version} · {source}"),
-                    None => String::from("yt-dlp disponible"),
-                }
-            } else {
-                String::from("yt-dlp no está instalado")
-            };
-            ui.label(
-                RichText::new(text)
-                    .size(12.0)
-                    .color(self.theme.text_secondary),
-            );
-            let label = if self.yt_ok && self.yt_managed {
-                "Actualizar"
-            } else {
-                "Descargar yt-dlp"
-            };
-            if !self.yt_updating
-                && ui
-                    .small_button(label)
-                    .on_hover_text(
-                        "APOLO puede usar y actualizar su propia copia en la caché, sin sudo.",
-                    )
-                    .clicked()
-            {
-                actions.push(Action::UpdateYtdlp);
-            }
-        });
+        // Estado de yt-dlp y botón para actualizarlo o instalarlo, en tarjeta.
+        egui::Frame::new()
+            .fill(self.theme.card_background)
+            .corner_radius(egui::CornerRadius::same(9))
+            .inner_margin(egui::Margin::symmetric(10, 5))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let source = if self.yt_managed {
+                        "copia de APOLO"
+                    } else {
+                        "sistema"
+                    };
+                    let text = if self.yt_updating {
+                        String::from("Actualizando yt-dlp…")
+                    } else if self.yt_ok {
+                        match &self.yt_version {
+                            Some(version) => format!("yt-dlp {version} · {source}"),
+                            None => String::from("yt-dlp disponible"),
+                        }
+                    } else {
+                        String::from("yt-dlp no está instalado")
+                    };
+                    ui.label(
+                        RichText::new(text)
+                            .size(11.5)
+                            .color(self.theme.text_secondary),
+                    );
+                    let label = if self.yt_ok && self.yt_managed {
+                        "Actualizar"
+                    } else {
+                        "Descargar yt-dlp"
+                    };
+                    if !self.yt_updating
+                        && ui
+                            .small_button(label)
+                            .on_hover_text(
+                                "APOLO puede usar y actualizar su propia copia en la caché, sin sudo.",
+                            )
+                            .clicked()
+                    {
+                        actions.push(Action::UpdateYtdlp);
+                    }
+                });
+            });
 
         if !self.yt_ok {
             ui.label(
@@ -4533,11 +4557,17 @@ impl App {
         ui.add_space(12.0);
 
         if self.search_results.is_empty() {
-            ui.label(
-                RichText::new("Los resultados de búsqueda aparecerán aquí.")
-                    .size(12.0)
-                    .color(self.theme.text_secondary),
-            );
+            egui::Frame::new()
+                .fill(self.theme.card_background)
+                .corner_radius(egui::CornerRadius::same(9))
+                .inner_margin(egui::Margin::symmetric(10, 7))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new("Los resultados de búsqueda aparecerán aquí.")
+                            .size(11.5)
+                            .color(self.theme.text_secondary),
+                    );
+                });
             return;
         }
 
@@ -4661,18 +4691,24 @@ impl App {
             .collect();
         if rows.is_empty() {
             ui.add_space(20.0);
-            ui.vertical_centered(|ui| {
-                ui.label(
-                    RichText::new("Aún no hay favoritos.")
-                        .size(13.0)
-                        .color(self.theme.text_secondary),
-                );
-                ui.label(
-                    RichText::new("Marca una pista con la estrella para verla aquí.")
-                        .size(11.0)
-                        .color(self.theme.text_secondary),
-                );
-            });
+            egui::Frame::new()
+                .fill(self.theme.card_background)
+                .corner_radius(egui::CornerRadius::same(12))
+                .inner_margin(egui::Margin::symmetric(18, 16))
+                .show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            RichText::new("Aún no hay favoritos.")
+                                .size(13.0)
+                                .color(self.theme.text),
+                        );
+                        ui.label(
+                            RichText::new("Marca una pista con la estrella para verla aquí.")
+                                .size(11.0)
+                                .color(self.theme.text_secondary),
+                        );
+                    });
+                });
             return;
         }
         self.track_list(ui, &rows, actions);
@@ -5200,7 +5236,9 @@ impl App {
                                 .color(self.theme.text_secondary),
                         );
                         for (name, values) in EQ_FIXED_PRESETS {
-                            if ui.button(name).clicked() {
+                            if appearance_chip(ui, name, false, self.theme.accent, &self.theme)
+                                .clicked()
+                            {
                                 gains = values;
                                 changed = true;
                             }
@@ -5215,7 +5253,15 @@ impl App {
                             let mut remove = None;
                             for (index, preset) in presets.iter().enumerate() {
                                 ui.horizontal(|ui| {
-                                    if ui.button(&preset.name).clicked() {
+                                    if appearance_chip(
+                                        ui,
+                                        &preset.name,
+                                        false,
+                                        self.theme.accent,
+                                        &self.theme,
+                                    )
+                                    .clicked()
+                                    {
                                         gains = preset.gains;
                                         changed = true;
                                     }
@@ -5240,7 +5286,15 @@ impl App {
                                     .hint_text("Nombre del preajuste…")
                                     .desired_width(120.0),
                             );
-                            if ui.button("Guardar preajuste").clicked() {
+                            if appearance_chip(
+                                ui,
+                                "Guardar preajuste",
+                                false,
+                                self.theme.accent,
+                                &self.theme,
+                            )
+                            .clicked()
+                            {
                                 if upsert_eq_preset(
                                     &mut presets,
                                     &self.eq_preset_input,
@@ -5327,6 +5381,8 @@ impl App {
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
+            .vscroll(true)
+            .max_height(660.0)
             .default_width(346.0)
             .show(ctx, |ui| {
                 self.ui_appearance_controls(ui, actions);
@@ -5884,7 +5940,7 @@ impl App {
             || self.bg_video.is_some();
         if has_bg {
             let bg = self.theme.background;
-            let veil = Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), 70);
+            let veil = Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), 140);
             painter.rect_filled(rect, 0.0, veil);
         }
     }

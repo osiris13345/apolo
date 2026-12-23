@@ -1,5 +1,18 @@
 # Cambios de APOLO
 
+## 2.2.2 «Deimos»
+
+### Interfaz
+
+- El velo sobre la foto o vídeo de fondo es más fuerte: los textos sueltos se leen en temas oscuros y claros.
+- «Ordenar» en Biblioteca, el estado de yt-dlp y el aviso de resultados en YouTube, y el mensaje de Favoritos vacío van sobre tarjetas.
+- El menú «⋯» (temporizador y ecualizador), los preajustes del ecualizador y «Guardar preajuste» usan el mismo estilo de cápsula que el resto de la app.
+- La ventana Apariencia tiene desplazamiento vertical: ya no se corta en pantallas bajas.
+
+### Todo lo demás
+
+- Igual que la 2.2.1.
+
 ## 2.2.1 «Deimos»
 
 ### Interfaz

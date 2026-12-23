@@ -5,7 +5,7 @@
 ; yt-dlp.exe, ffmpeg.exe y ffprobe.exe (windows/fetch-deps.sh los descarga).
 
 #define MyAppName "APOLO"
-#define MyAppVersion "2.2.1"
+#define MyAppVersion "2.2.2"
 #define MyAppPublisher "APOLO"
 #define MyAppExeName "APOLO.exe"
 
@@ -22,7 +22,7 @@ PrivilegesRequired=lowest
 ; yt-dlp y APOLO necesitan Windows 10 o posterior.
 MinVersion=10.0
 OutputDir=..\dist
-OutputBaseFilename=APOLO-2.2.1-windows-x86_64-setup
+OutputBaseFilename=APOLO-2.2.2-windows-x86_64-setup
 SetupIconFile=apolo.ico
 UninstallDisplayIcon={app}\apolo.ico
 Compression=lzma2/max
@@ -41,7 +41,7 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; GroupDescription: "Accesos directos:"; Flags: unchecked
 
 [Files]
-Source: "..\dist\APOLO-2.2.1-x86_64.exe"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
+Source: "..\dist\APOLO-2.2.2-x86_64.exe"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
 Source: "..\dist\apolo.png"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "apolo.ico"; DestDir: "{app}"; Flags: ignoreversion
