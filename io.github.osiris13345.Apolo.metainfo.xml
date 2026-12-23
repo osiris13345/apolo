@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.osiris13345.Apolo</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>APOLO</name>
+  <summary>Music player for local files and YouTube Music</summary>
+  <developer id="io.github.osiris13345">
+    <name>Angel</name>
+  </developer>
+  <description>
+    <p>
+      APOLO is a desktop music player written in Rust. It plays your local music
+      collection, searches and downloads songs from YouTube Music, and shows what
+      is playing on Discord.
+    </p>
+    <ul>
+      <li>Local library with albums, artists, playlists, favorites and listening history</li>
+      <li>YouTube Music search and download through yt-dlp</li>
+      <li>10-band equalizer, crossfade, volume normalization and sleep timer</li>
+      <li>Synchronized lyrics from LRCLIB and Discord Rich Presence</li>
+      <li>Light, dark, OLED, sepia and midnight themes, plus custom themes from a photo</li>
+      <li>English and Spanish interface</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.osiris13345.Apolo.desktop</launchable>
+  <url type="homepage">https://osiris13345.github.io/apolo/</url>
+  <url type="bugtracker">https://github.com/osiris13345/apolo/issues</url>
+  <url type="vcs-browser">https://github.com/osiris13345/apolo</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Now playing view</caption>
+      <image>https://osiris13345.github.io/apolo/assets/apolo-ui.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="2.3.0" date="2026-12-23"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -198,5 +198,5 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> windows::core
 
 /// Comprueba que se puede registrar SMTC (se usa desde `--check`).
 pub fn bus_check() -> std::result::Result<String, String> {
-    Ok(String::from("SMTC disponible"))
+    Ok(String::from(crate::i18n::tr("SMTC disponible")))
 }

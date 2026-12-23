@@ -35,5 +35,5 @@ impl Mpris {
 }
 
 pub fn bus_check() -> std::result::Result<String, String> {
-    Err(String::from("SMTC no disponible en esta plataforma"))
+    Err(String::from(crate::i18n::tr("SMTC no disponible en esta plataforma")))
 }

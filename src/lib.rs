@@ -34,6 +34,8 @@ mod tray;
 mod ui;
 // YouTube Music necesita yt-dlp, un binario externo.
 mod yt;
+// Textos de la interfaz en español e inglés.
+pub mod i18n;
 
 use eframe::egui;
 use egui::{Align2, Color32, FontId, Sense, Vec2};
@@ -161,11 +163,11 @@ impl ThemeKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            ThemeKind::Dark => "Oscuro",
-            ThemeKind::Light => "Claro",
+            ThemeKind::Dark => crate::i18n::tr("Oscuro"),
+            ThemeKind::Light => crate::i18n::tr("Claro"),
             ThemeKind::Oled => "OLED",
-            ThemeKind::Sepia => "Sepia",
-            ThemeKind::Midnight => "Medianoche",
+            ThemeKind::Sepia => crate::i18n::tr("Sepia"),
+            ThemeKind::Midnight => crate::i18n::tr("Medianoche"),
         }
     }
 
@@ -286,9 +288,9 @@ impl Density {
 
     pub fn label(self) -> &'static str {
         match self {
-            Density::Compact => "Compacto",
-            Density::Normal => "Normal",
-            Density::Wide => "Amplio",
+            Density::Compact => crate::i18n::tr("Compacto"),
+            Density::Normal => crate::i18n::tr("Normal"),
+            Density::Wide => crate::i18n::tr("Amplio"),
         }
     }
 
@@ -368,15 +370,15 @@ impl HomeWidget {
 
     pub fn title(self) -> &'static str {
         match self {
-            HomeWidget::Continue => "Continuar escuchando",
-            HomeWidget::Recent => "Recién agregadas",
-            HomeWidget::Top => "Más escuchadas",
-            HomeWidget::Playlists => "Tus playlists",
-            HomeWidget::Albums => "Álbumes",
-            HomeWidget::Artists => "Artistas",
-            HomeWidget::Stats => "Estadísticas",
-            HomeWidget::Queue => "Cola actual",
-            HomeWidget::Search => "Búsqueda rápida",
+            HomeWidget::Continue => crate::i18n::tr("Continuar escuchando"),
+            HomeWidget::Recent => crate::i18n::tr("Recién agregadas"),
+            HomeWidget::Top => crate::i18n::tr("Más escuchadas"),
+            HomeWidget::Playlists => crate::i18n::tr("Tus playlists"),
+            HomeWidget::Albums => crate::i18n::tr("Álbumes"),
+            HomeWidget::Artists => crate::i18n::tr("Artistas"),
+            HomeWidget::Stats => crate::i18n::tr("Estadísticas"),
+            HomeWidget::Queue => crate::i18n::tr("Cola actual"),
+            HomeWidget::Search => crate::i18n::tr("Búsqueda rápida"),
         }
     }
 
@@ -411,23 +413,17 @@ impl HomeWidget {
 /// vigilada lo dice así; si no, cuenta las canciones añadidas.
 fn scan_notice(added: usize, watched: bool) -> String {
     if watched {
-        format!(
-            "{added} {} en Carpetas vigiladas",
-            if added == 1 {
-                "pista nueva"
+        crate::i18n::trf("{added} {} en Carpetas vigiladas", &[crate::i18n::Arg::Pos(&(if added == 1 {
+                crate::i18n::tr("pista nueva")
             } else {
-                "pistas nuevas"
-            }
-        )
+                crate::i18n::tr("pistas nuevas")
+            })), crate::i18n::Arg::Named("added", &(added))])
     } else {
-        format!(
-            "{added} {}",
-            if added == 1 {
-                "canción añadida"
+        crate::i18n::trf("{added} {}", &[crate::i18n::Arg::Pos(&(if added == 1 {
+                crate::i18n::tr("canción añadida")
             } else {
-                "canciones añadidas"
-            }
-        )
+                crate::i18n::tr("canciones añadidas")
+            })), crate::i18n::Arg::Named("added", &(added))])
     }
 }
 
@@ -484,6 +480,39 @@ pub struct Settings {
     pub now_queue: bool,
     /// Al vigilar una carpeta, escanear también sus subcarpetas.
     pub watch_subfolders: bool,
+    /// Idioma elegido en Apariencia (`None` = según el idioma del sistema).
+    pub lang: Option<Lang>,
+}
+
+/// Idioma de la interfaz.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    Es,
+    En,
+}
+
+impl Lang {
+    pub fn label(self) -> &'static str {
+        match self {
+            Lang::Es => "Español",
+            Lang::En => "English",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Lang::Es => "es",
+            Lang::En => "en",
+        }
+    }
+
+    fn from_key(value: &str) -> Option<Lang> {
+        match value {
+            "es" => Some(Lang::Es),
+            "en" => Some(Lang::En),
+            _ => None,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -505,6 +534,7 @@ impl Default for Settings {
             watched_folders: Vec::new(),
             now_queue: true,
             watch_subfolders: true,
+            lang: None,
         }
     }
 }
@@ -895,6 +925,9 @@ fn load_settings_at(path: &Path) -> Settings {
                     settings.density = density;
                 }
             }
+            "lang" => {
+                settings.lang = Lang::from_key(value);
+            }
             "scale" => {
                 if let Ok(percent) = value.parse::<f32>() {
                     settings.scale = (percent / 100.0).clamp(0.9, 1.5);
@@ -987,6 +1020,9 @@ fn save_settings_at(path: &Path, settings: &Settings) {
         format!("density={}", settings.density.key()),
         format!("scale={:.0}", settings.scale.clamp(0.9, 1.5) * 100.0),
     ];
+    if let Some(lang) = settings.lang {
+        lines.push(format!("lang={}", lang.key()));
+    }
     if settings.reduce_motion {
         lines.push(String::from("reduce_motion=1"));
     }
@@ -1492,12 +1528,12 @@ fn metadata_from_path(path: &Path) -> Option<LibraryEntry> {
     let file_stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| String::from("Sin título"));
+        .unwrap_or_else(|| String::from(crate::i18n::tr("Sin título")));
 
     Some(LibraryEntry {
         path: path.to_path_buf(),
         title: title.filter(|t| !t.is_empty()).unwrap_or(file_stem),
-        artist: artist.filter(|a| !a.is_empty()).unwrap_or_else(|| String::from("Desconocido")),
+        artist: artist.filter(|a| !a.is_empty()).unwrap_or_else(|| String::from(crate::i18n::tr("Desconocido"))),
         album: album.unwrap_or_default(),
         duration_secs: tagged.properties().duration().as_secs_f64(),
         cover,
@@ -1579,11 +1615,11 @@ fn export_backup_zip(zip_path: &Path, data_dir: &Path) -> Result<usize, String> 
     if let Some(parent) = zip_path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)
-                .map_err(|e| format!("no se pudo crear la carpeta: {e}"))?;
+                .map_err(|e| crate::i18n::trf("no se pudo crear la carpeta: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
         }
     }
     let file = std::fs::File::create(zip_path)
-        .map_err(|e| format!("no se pudo crear la copia: {e}"))?;
+        .map_err(|e| crate::i18n::trf("no se pudo crear la copia: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
     let mut zip = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
@@ -1593,9 +1629,9 @@ fn export_backup_zip(zip_path: &Path, data_dir: &Path) -> Result<usize, String> 
             continue;
         };
         zip.start_file(name, options)
-            .map_err(|e| format!("no se pudo escribir la copia: {e}"))?;
+            .map_err(|e| crate::i18n::trf("no se pudo escribir la copia: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
         zip.write_all(&bytes)
-            .map_err(|e| format!("no se pudo escribir la copia: {e}"))?;
+            .map_err(|e| crate::i18n::trf("no se pudo escribir la copia: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
         count += 1;
     }
     let lyrics_dir = data_dir.join("lyrics");
@@ -1615,14 +1651,14 @@ fn export_backup_zip(zip_path: &Path, data_dir: &Path) -> Result<usize, String> 
                 continue;
             };
             zip.start_file(&inner, options)
-                .map_err(|e| format!("no se pudo escribir la copia: {e}"))?;
+                .map_err(|e| crate::i18n::trf("no se pudo escribir la copia: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
             zip.write_all(&bytes)
-                .map_err(|e| format!("no se pudo escribir la copia: {e}"))?;
+                .map_err(|e| crate::i18n::trf("no se pudo escribir la copia: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
             count += 1;
         }
     }
     zip.finish()
-        .map_err(|e| format!("no se pudo cerrar la copia: {e}"))?;
+        .map_err(|e| crate::i18n::trf("no se pudo cerrar la copia: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
     Ok(count)
 }
 
@@ -1630,22 +1666,22 @@ fn export_backup_zip(zip_path: &Path, data_dir: &Path) -> Result<usize, String> 
 fn import_backup_zip(zip_path: &Path, data_dir: &Path) -> Result<usize, String> {
     use std::io::Read;
     let file = std::fs::File::open(zip_path)
-        .map_err(|e| format!("no se pudo abrir la copia: {e}"))?;
+        .map_err(|e| crate::i18n::trf("no se pudo abrir la copia: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
     let mut archive = zip::ZipArchive::new(file)
-        .map_err(|e| format!("la copia no es un zip válido: {e}"))?;
+        .map_err(|e| crate::i18n::trf("la copia no es un zip válido: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
     std::fs::create_dir_all(data_dir)
-        .map_err(|e| format!("no se pudo crear la carpeta de datos: {e}"))?;
+        .map_err(|e| crate::i18n::trf("no se pudo crear la carpeta de datos: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
     let mut count = 0usize;
     for index in 0..archive.len() {
         let mut entry = archive
             .by_index(index)
-            .map_err(|e| format!("no se pudo leer la copia: {e}"))?;
+            .map_err(|e| crate::i18n::trf("no se pudo leer la copia: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
         if entry.is_dir() {
             continue;
         }
         let name = entry
             .name()
-            .map_err(|e| format!("no se pudo leer la copia: {e}"))?
+            .map_err(|e| crate::i18n::trf("no se pudo leer la copia: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?
             .into_owned();
         if !backup_entry_allowed(&name) {
             continue;
@@ -1653,17 +1689,17 @@ fn import_backup_zip(zip_path: &Path, data_dir: &Path) -> Result<usize, String> 
         let mut bytes = Vec::new();
         entry
             .read_to_end(&mut bytes)
-            .map_err(|e| format!("no se pudo leer la copia: {e}"))?;
+            .map_err(|e| crate::i18n::trf("no se pudo leer la copia: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
         let target = data_dir.join(&name);
         if let Some(parent) = target.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
         std::fs::write(&target, &bytes)
-            .map_err(|e| format!("no se pudo escribir {name}: {e}"))?;
+            .map_err(|e| crate::i18n::trf("no se pudo escribir {name}: {e}", &[crate::i18n::Arg::Named("name", &(name)), crate::i18n::Arg::Named("e", &(e))]))?;
         count += 1;
     }
     if count == 0 {
-        return Err(String::from("la copia no tiene datos de APOLO que importar"));
+        return Err(String::from(crate::i18n::tr("la copia no tiene datos de APOLO que importar")));
     }
     Ok(count)
 }
@@ -1744,13 +1780,13 @@ fn fetch_itunes_cover(title: &str, artist: &str) -> Result<Vec<u8>, String> {
     let url = itunes_search_url(title, artist);
     let json = http_get_bytes(&url)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .ok_or_else(|| String::from("no se pudo consultar iTunes (¿sin conexión?)"))?;
+        .ok_or_else(|| String::from(crate::i18n::tr("no se pudo consultar iTunes (¿sin conexión?)")))?;
     let art = parse_itunes_artwork(&json)
-        .ok_or_else(|| String::from("iTunes no encontró una carátula para esta pista."))?;
+        .ok_or_else(|| String::from(crate::i18n::tr("iTunes no encontró una carátula para esta pista.")))?;
     let bytes = http_get_bytes(&art)
-        .ok_or_else(|| String::from("no se pudo descargar la carátula."))?;
+        .ok_or_else(|| String::from(crate::i18n::tr("no se pudo descargar la carátula.")))?;
     if bytes.is_empty() {
-        return Err(String::from("la carátula descargada está vacía."));
+        return Err(String::from(crate::i18n::tr("la carátula descargada está vacía.")));
     }
     Ok(bytes)
 }
@@ -2848,7 +2884,9 @@ enum ImportMsg {
 const IMPORT_MAX: usize = 3;
 
 /// Motivo de una pista que no se descargó porque se canceló la importación.
-const IMPORT_CANCELLED: &str = "importación cancelada";
+fn import_cancelled_message() -> &'static str {
+    crate::i18n::tr("importación cancelada")
+}
 
 /// `true` si se pidió cancelar la importación en curso.
 fn import_cancelled(cancel: &AtomicBool) -> bool {
@@ -3048,7 +3086,7 @@ fn yt_search(query: &str) -> Result<Vec<SearchResult>, String> {
         String::from("%(id)s|||%(title)s|||%(channel)s|||%(duration)s"),
         url,
     ];
-    let output = yt::run(&args).map_err(|err| format!("la búsqueda falló: {err}"))?;
+    let output = yt::run(&args).map_err(|err| crate::i18n::trf("la búsqueda falló: {err}", &[crate::i18n::Arg::Named("err", &(err))]))?;
     Ok(parse_yt_lines(&String::from_utf8_lossy(&output.stdout)))
 }
 
@@ -3105,7 +3143,7 @@ fn yt_resolve(url: &str) -> Result<Vec<SearchResult>, String> {
         String::from("%(id)s|||%(title)s|||%(channel)s|||%(duration)s"),
         url.to_string(),
     ];
-    let output = yt::run(&args).map_err(|err| format!("no se pudo leer el enlace: {err}"))?;
+    let output = yt::run(&args).map_err(|err| crate::i18n::trf("no se pudo leer el enlace: {err}", &[crate::i18n::Arg::Named("err", &(err))]))?;
     Ok(parse_yt_lines(&String::from_utf8_lossy(&output.stdout)))
 }
 
@@ -3138,7 +3176,7 @@ fn yt_fetch(video_id: &str) -> Result<PathBuf, String> {
     }
 
     let dir = yt_cache_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| crate::i18n::trf("no se pudo crear {}: {e}", &[crate::i18n::Arg::Pos(&(dir.display())), crate::i18n::Arg::Named("e", &(e))]))?;
 
     let args = vec![
         String::from("--no-warnings"),
@@ -3156,13 +3194,13 @@ fn yt_fetch(video_id: &str) -> Result<PathBuf, String> {
         dir.join("%(id)s.%(ext)s").to_string_lossy().into_owned(),
         format!("https://music.youtube.com/watch?v={video_id}"),
     ];
-    yt::run(&args).map_err(|err| format!("no se pudo descargar la pista: {err}"))?;
+    yt::run(&args).map_err(|err| crate::i18n::trf("no se pudo descargar la pista: {err}", &[crate::i18n::Arg::Named("err", &(err))]))?;
 
     if path.is_file() {
         Ok(path)
     } else {
         Err(String::from(
-            "yt-dlp terminó pero no generó el archivo m4a esperado",
+            crate::i18n::tr("yt-dlp terminó pero no generó el archivo m4a esperado"),
         ))
     }
 }
@@ -3173,11 +3211,11 @@ fn yt_fetch(video_id: &str) -> Result<PathBuf, String> {
 fn yt_fetch_retry(video_id: &str, cancel: &AtomicBool) -> Result<PathBuf, String> {
     yt_fetch(video_id).or_else(|_| {
         if import_cancelled(cancel) {
-            return Err(String::from(IMPORT_CANCELLED));
+            return Err(String::from(import_cancelled_message()));
         }
         std::thread::sleep(Duration::from_secs(2));
         if import_cancelled(cancel) {
-            return Err(String::from(IMPORT_CANCELLED));
+            return Err(String::from(import_cancelled_message()));
         }
         yt_fetch(video_id)
     })
@@ -3307,7 +3345,7 @@ fn presence_state(artist: &str, album: &str) -> String {
     if album.is_empty() || album == artist {
         artist.to_string()
     } else {
-        format!("{artist} — {album}")
+        crate::i18n::trf("{artist} — {album}", &[crate::i18n::Arg::Named("artist", &(artist)), crate::i18n::Arg::Named("album", &(album))])
     }
 }
 
@@ -3967,6 +4005,8 @@ enum Action {
     SetScale(f32),
     /// Activar o desactivar las animaciones.
     SetReduceMotion(bool),
+    /// Idioma de la interfaz.
+    SetLang(Lang),
     SearchYt,
     PlayYt(usize),
     ImportYt,
@@ -4338,8 +4378,8 @@ impl LoopMode {
     fn label(self) -> &'static str {
         match self {
             LoopMode::Off => "off",
-            LoopMode::All => "todas",
-            LoopMode::One => "una",
+            LoopMode::All => crate::i18n::tr("todas"),
+            LoopMode::One => crate::i18n::tr("una"),
         }
     }
 
@@ -4508,7 +4548,7 @@ impl App {
             return;
         }
 
-        self.lyrics_status = Some(String::from("Buscando letra en LRCLIB…"));
+        self.lyrics_status = Some(String::from(crate::i18n::tr("Buscando letra en LRCLIB…")));
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = self.ctx.clone();
         let title = entry.title.clone();
@@ -4538,16 +4578,16 @@ impl App {
                 self.lyrics_status = None;
                 self.lyrics_scrolled = None;
                 self.lyrics_rx = None;
-                logfile::write("Letras: encontradas en LRCLIB.");
+                logfile::write(crate::i18n::tr("Letras: encontradas en LRCLIB."));
             }
             Ok(Err(err)) => {
-                logfile::write(&format!("Letras: {err}"));
+                logfile::write(&crate::i18n::trf("Letras: {err}", &[crate::i18n::Arg::Named("err", &(err))]));
                 self.lyrics_status = Some(err);
                 self.lyrics_rx = None;
             }
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
-                self.lyrics_status = Some(String::from("No se pudo buscar la letra."));
+                self.lyrics_status = Some(String::from(crate::i18n::tr("No se pudo buscar la letra.")));
                 self.lyrics_rx = None;
             }
         }
@@ -4613,6 +4653,11 @@ impl App {
         }
 
         let settings = load_settings();
+        let english = match settings.lang {
+            Some(lang) => lang == Lang::En,
+            None => crate::i18n::system_english(),
+        };
+        crate::i18n::set_english(english);
         cc.egui_ctx.set_zoom_factor(settings.scale);
         let image_palette = if settings.image_theme {
             settings.background.as_deref().and_then(image_palette)
@@ -4813,7 +4858,7 @@ impl App {
     fn set_image_theme(&mut self, enabled: bool) {
         if enabled && self.settings.background.is_none() {
             self.status = Some(String::from(
-                "Elige primero una foto de fondo para tomar sus colores.",
+                crate::i18n::tr("Elige primero una foto de fondo para tomar sus colores."),
             ));
             return;
         }
@@ -4822,9 +4867,9 @@ impl App {
         self.refresh_theme();
         self.status = Some(
             if enabled {
-                "Tema tomado de los colores de la foto."
+                crate::i18n::tr("Tema tomado de los colores de la foto.")
             } else {
-                "Tema con los colores de siempre."
+                crate::i18n::tr("Tema con los colores de siempre.")
             }
             .to_string(),
         );
@@ -4832,7 +4877,7 @@ impl App {
 
     fn save_theme(&mut self, requested_name: &str) {
         let base = if requested_name.trim().is_empty() {
-            format!("Tema {}", self.saved_themes.len() + 1)
+            crate::i18n::trf("Tema {}", &[crate::i18n::Arg::Pos(&(self.saved_themes.len() + 1))])
         } else {
             requested_name.trim().to_string()
         };
@@ -4854,7 +4899,7 @@ impl App {
         self.saved_themes.push(saved);
         save_themes(&self.saved_themes);
         self.theme_name_input.clear();
-        self.status = Some(format!("Tema «{}» guardado.", final_name));
+        self.status = Some(crate::i18n::trf("Tema «{}» guardado.", &[crate::i18n::Arg::Pos(&(final_name))]));
     }
 
     fn delete_theme(&mut self, index: usize) {
@@ -4862,7 +4907,7 @@ impl App {
             let name = self.saved_themes[index].name.clone();
             self.saved_themes.remove(index);
             save_themes(&self.saved_themes);
-            self.status = Some(format!("Tema «{}» borrado.", name));
+            self.status = Some(crate::i18n::trf("Tema «{}» borrado.", &[crate::i18n::Arg::Pos(&(name))]));
         }
     }
 
@@ -4879,24 +4924,24 @@ impl App {
         self.bg_input = saved.background.clone().unwrap_or_default();
         self.refresh_image_palette();
         self.refresh_theme();
-        self.status = Some(format!("Tema «{}» aplicado.", saved.name));
+        self.status = Some(crate::i18n::trf("Tema «{}» aplicado.", &[crate::i18n::Arg::Pos(&(saved.name))]));
     }
 
     fn import_theme(&mut self, requested_name: &str, path: &str) {
         let path = path.trim();
         if path.is_empty() {
-            self.status = Some(String::from("Escribe la ruta de una imagen para importar."));
+            self.status = Some(String::from(crate::i18n::tr("Escribe la ruta de una imagen para importar.")));
             return;
         }
         if !std::path::Path::new(path).is_file() {
-            self.status = Some(String::from("No se encontró esa imagen."));
+            self.status = Some(String::from(crate::i18n::tr("No se encontró esa imagen.")));
             return;
         }
         let base_name = if requested_name.trim().is_empty() {
             std::path::Path::new(path)
                 .file_stem()
                 .and_then(|s| s.to_str())
-                .unwrap_or("Tema importado")
+                .unwrap_or(crate::i18n::tr("Tema importado"))
                 .to_string()
         } else {
             requested_name.trim().to_string()
@@ -4925,7 +4970,7 @@ impl App {
         save_themes(&self.saved_themes);
         self.theme_name_input.clear();
         self.theme_import_input.clear();
-        self.status = Some(format!("Tema «{}» importado y aplicado.", final_name));
+        self.status = Some(crate::i18n::trf("Tema «{}» importado y aplicado.", &[crate::i18n::Arg::Pos(&(final_name))]));
     }
 
     /// Recuerda tamaño y posición de la ventana (con un pequeño retardo para
@@ -5048,6 +5093,11 @@ impl App {
                 self.settings.reduce_motion = enabled;
                 save_settings(&self.settings);
             }
+            Action::SetLang(lang) => {
+                self.settings.lang = Some(lang);
+                crate::i18n::set_english(lang == Lang::En);
+                save_settings(&self.settings);
+            }
             Action::SearchYt => self.start_search(),
             Action::PlayYt(index) => self.play_yt(index),
             Action::ImportYt => self.start_import(),
@@ -5071,7 +5121,7 @@ impl App {
             Action::PlayPlaylistTrack(index, track) => {
                 let indices = self.queue_from_playlist(index);
                 if indices.is_empty() {
-                    self.status = Some(String::from("La playlist no tiene pistas disponibles."));
+                    self.status = Some(String::from(crate::i18n::tr("La playlist no tiene pistas disponibles.")));
                 } else {
                     self.st.queue = indices;
                     self.st.queue_position = 0;
@@ -5131,7 +5181,7 @@ impl App {
             Action::AddToQueue(index) => self.add_last_to_queue(index),
             Action::QueuePlayNext(position) => {
                 if self.st.queue_pin_next(position) {
-                    self.status = Some(String::from("Pista fijada como siguiente."));
+                    self.status = Some(String::from(crate::i18n::tr("Pista fijada como siguiente.")));
                 }
             }
             Action::RemoveFromLibrary(index) => self.remove_from_library(index),
@@ -5164,8 +5214,8 @@ impl App {
                 self.sleep_at = minutes
                     .map(|minutes| Instant::now() + Duration::from_secs(minutes as u64 * 60));
                 self.status = Some(match minutes {
-                    Some(minutes) => format!("La música se detendrá en {minutes} min."),
-                    None => String::from("Temporizador desactivado."),
+                    Some(minutes) => crate::i18n::trf("La música se detendrá en {minutes} min.", &[crate::i18n::Arg::Named("minutes", &(minutes))]),
+                    None => String::from(crate::i18n::tr("Temporizador desactivado.")),
                 });
             }
             Action::QueueDragStart(index) => self.queue_drag = Some(index),
@@ -5275,7 +5325,7 @@ impl App {
 
                 if candidates.is_empty() {
                     self.status = Some(String::from(
-                        "Ya escuchaste todo — ¡buen trabajo!",
+                        crate::i18n::tr("Ya escuchaste todo — ¡buen trabajo!"),
                     ));
                 } else {
                     // Selección aleatoria con el RNG del reproductor.
@@ -5286,7 +5336,7 @@ impl App {
                         .library
                         .get(lib_index)
                         .map(|e| format!("{} — {}", e.title, e.artist))
-                        .unwrap_or_else(|| String::from("pista sorpresa"));
+                        .unwrap_or_else(|| String::from(crate::i18n::tr("pista sorpresa")));
                     // Recordar la pista y la reproducción concreta: si se salta
                     // se marca como vista y no se vuelve a sugerir en 7 días.
                     // Si se escucha entera, el contador de reproducciones la
@@ -5300,7 +5350,7 @@ impl App {
                     } else {
                         self.surprise_active = None;
                     }
-                    self.status = Some(format!("Redescubre: {title}"));
+                    self.status = Some(crate::i18n::trf("Redescubre: {title}", &[crate::i18n::Arg::Named("title", &(title))]));
                 }
             }
             Action::DailyMix => {
@@ -5334,7 +5384,7 @@ impl App {
 
                     let total = self.st.library.len();
                     if total == 0 {
-                        self.status = Some(String::from("No hay canciones para el mix."));
+                        self.status = Some(String::from(crate::i18n::tr("No hay canciones para el mix.")));
                         return;
                     }
 
@@ -5372,12 +5422,12 @@ impl App {
                 };
 
                 if indices.is_empty() {
-                    self.status = Some(String::from("No se pudo generar el mix."));
+                    self.status = Some(String::from(crate::i18n::tr("No se pudo generar el mix.")));
                 } else {
                     self.st.queue = indices;
                     self.st.queue_position = 0;
                     self.st.start_track(0, 0.0);
-                    self.status = Some(format!("Mix del día — {} canciones", self.st.queue.len()));
+                    self.status = Some(crate::i18n::trf("Mix del día — {} canciones", &[crate::i18n::Arg::Pos(&(self.st.queue.len()))]));
                 }
             }
             Action::SetSortMode(mode) => {
@@ -5406,7 +5456,7 @@ impl App {
                             match std::fs::read(self.tag_cover_input.trim()) {
                                 Ok(bytes) => self.tag_cover_bytes = Some(bytes),
                                 Err(err) => {
-                                    self.status = Some(format!("No se pudo leer la carátula: {err}"));
+                                    self.status = Some(crate::i18n::trf("No se pudo leer la carátula: {err}", &[crate::i18n::Arg::Named("err", &(err))]));
                                 }
                             }
                         }
@@ -5430,11 +5480,11 @@ impl App {
                                 }
                                 self.thumbs.remove(&entry.path);
                                 self.library_rows_cache = None;
-                                self.status = Some(String::from("Etiquetas guardadas."));
+                                self.status = Some(String::from(crate::i18n::tr("Etiquetas guardadas.")));
                                 self.tag_editor = None;
                             }
                             Err(err) => {
-                                self.status = Some(format!("No se pudo guardar: {err}"));
+                                self.status = Some(crate::i18n::trf("No se pudo guardar: {err}", &[crate::i18n::Arg::Named("err", &(err))]));
                             }
                         }
                     }
@@ -5449,7 +5499,7 @@ impl App {
     /// Guarda la cola como lista M3U (con duración y título en #EXTINF).
     fn export_m3u(&mut self, path: &str) {
         if self.st.queue.is_empty() {
-            self.status = Some(String::from("La cola está vacía: no hay nada que exportar."));
+            self.status = Some(String::from(crate::i18n::tr("La cola está vacía: no hay nada que exportar.")));
             return;
         }
         let mut target = if path.trim().is_empty() {
@@ -5469,10 +5519,10 @@ impl App {
         match std::fs::write(&target, text) {
             Ok(()) => {
                 self.m3u_input = target.to_string_lossy().into_owned();
-                self.status = Some(format!("{count} pistas exportadas a {}", target.display()));
+                self.status = Some(crate::i18n::trf("{count} pistas exportadas a {}", &[crate::i18n::Arg::Pos(&(target.display())), crate::i18n::Arg::Named("count", &(count))]));
             }
             Err(err) => {
-                self.status = Some(format!("No se pudo escribir la lista: {err}"));
+                self.status = Some(crate::i18n::trf("No se pudo escribir la lista: {err}", &[crate::i18n::Arg::Named("err", &(err))]));
             }
         }
     }
@@ -5482,7 +5532,7 @@ impl App {
         let raw = path.trim();
         if raw.is_empty() {
             self.status = Some(String::from(
-                "Escribe la ruta de una lista .m3u para añadirla a la cola.",
+                crate::i18n::tr("Escribe la ruta de una lista .m3u para añadirla a la cola."),
             ));
             return;
         }
@@ -5490,7 +5540,7 @@ impl App {
         let text = match std::fs::read_to_string(&source) {
             Ok(text) => text,
             Err(err) => {
-                self.status = Some(format!("No se pudo leer la lista: {err}"));
+                self.status = Some(crate::i18n::trf("No se pudo leer la lista: {err}", &[crate::i18n::Arg::Named("err", &(err))]));
                 return;
             }
         };
@@ -5519,11 +5569,11 @@ impl App {
             save_library(&self.st.library);
         }
         self.status = Some(match (added, missing) {
-            (0, 0) => String::from("La lista no tenía pistas nuevas."),
-            (0, missing) => format!("No se pudo leer ninguna de las {missing} pistas de la lista."),
-            (added, 0) => format!("{added} pistas añadidas a la cola."),
+            (0, 0) => String::from(crate::i18n::tr("La lista no tenía pistas nuevas.")),
+            (0, missing) => crate::i18n::trf("No se pudo leer ninguna de las {missing} pistas de la lista.", &[crate::i18n::Arg::Named("missing", &(missing))]),
+            (added, 0) => crate::i18n::trf("{added} pistas añadidas a la cola.", &[crate::i18n::Arg::Named("added", &(added))]),
             (added, missing) => {
-                format!("{added} pistas añadidas a la cola ({missing} no encontradas).")
+                crate::i18n::trf("{added} pistas añadidas a la cola ({missing} no encontradas).", &[crate::i18n::Arg::Named("added", &(added)), crate::i18n::Arg::Named("missing", &(missing))])
             }
         });
         self.m3u_input = source.to_string_lossy().into_owned();
@@ -5575,12 +5625,12 @@ impl App {
         self.st.queue = self.selection.clone();
         self.st.queue_position = 0;
         self.st.start_track(0, 0.0);
-        self.status = Some(format!("Reproduciendo {count} pistas seleccionadas."));
+        self.status = Some(crate::i18n::trf("Reproduciendo {count} pistas seleccionadas.", &[crate::i18n::Arg::Named("count", &(count))]));
     }
 
     fn add_selection_to_playlist(&mut self) {
         let Some(playlist_idx) = self.selected_playlist else {
-            self.status = Some(String::from("Selecciona una playlist en el panel lateral."));
+            self.status = Some(String::from(crate::i18n::tr("Selecciona una playlist en el panel lateral.")));
             return;
         };
         let paths: Vec<PathBuf> = self
@@ -5602,9 +5652,9 @@ impl App {
         }
         if added > 0 {
             save_playlists(&self.playlists);
-            self.status = Some(format!("{added} pistas añadidas a la playlist."));
+            self.status = Some(crate::i18n::trf("{added} pistas añadidas a la playlist.", &[crate::i18n::Arg::Named("added", &(added))]));
         } else {
-            self.status = Some(String::from("Esas pistas ya estaban en la playlist."));
+            self.status = Some(String::from(crate::i18n::tr("Esas pistas ya estaban en la playlist.")));
         }
     }
 
@@ -5620,10 +5670,7 @@ impl App {
         self.selection.clear();
         self.selection_anchor = None;
         self.drop_tracks(&removed);
-        self.status = Some(format!(
-            "{} pistas quitadas de la biblioteca.",
-            removed.len()
-        ));
+        self.status = Some(crate::i18n::trf("{} pistas quitadas de la biblioteca.", &[crate::i18n::Arg::Pos(&(removed.len()))]));
     }
 
     /// Intercambia dos pistas de la cola manteniendo sonando la misma.
@@ -5670,14 +5717,14 @@ impl App {
             self.st.queue.push(library_idx);
             self.st.queue_position = 0;
             if !self.st.start_track(0, 0.0) {
-                self.status = Some(format!("«{title}» será la primera de la cola."));
+                self.status = Some(crate::i18n::trf("«{title}» será la primera de la cola.", &[crate::i18n::Arg::Named("title", &(title))]));
             }
             return;
         }
         if self.st.queue_play_next(library_idx) {
-            self.status = Some(format!("«{title}» se reproducirá a continuación."));
+            self.status = Some(crate::i18n::trf("«{title}» se reproducirá a continuación.", &[crate::i18n::Arg::Named("title", &(title))]));
         } else {
-            self.status = Some(format!("«{title}» ya está sonando."));
+            self.status = Some(crate::i18n::trf("«{title}» ya está sonando.", &[crate::i18n::Arg::Named("title", &(title))]));
         }
     }
 
@@ -5688,9 +5735,9 @@ impl App {
         };
         let title = entry.title.clone();
         if self.st.queue_add_last(library_idx) {
-            self.status = Some(format!("«{title}» añadida al final de la cola."));
+            self.status = Some(crate::i18n::trf("«{title}» añadida al final de la cola.", &[crate::i18n::Arg::Named("title", &(title))]));
         } else {
-            self.status = Some(format!("«{title}» ya está en la cola."));
+            self.status = Some(crate::i18n::trf("«{title}» ya está en la cola.", &[crate::i18n::Arg::Named("title", &(title))]));
         }
     }
 
@@ -5761,7 +5808,7 @@ impl App {
         removed.insert(entry.path.clone());
         self.drop_tracks(&removed);
         self.library_rows_cache = None;
-        self.status = Some(String::from("Canción quitada de la biblioteca."));
+        self.status = Some(String::from(crate::i18n::tr("Canción quitada de la biblioteca.")));
     }
 
     fn remove_playlist_track(&mut self, playlist: usize, track: usize) {
@@ -5773,14 +5820,14 @@ impl App {
         }
         entry.paths.remove(track);
         save_playlists(&self.playlists);
-        self.status = Some(String::from("Pista quitada de la playlist."));
+        self.status = Some(String::from(crate::i18n::tr("Pista quitada de la playlist.")));
     }
 
     fn remove_album(&mut self, album: &str) {
         let label = |entry: &LibraryEntry| {
             let value = entry.album.trim();
             if value.is_empty() {
-                String::from("Sin álbum")
+                String::from(crate::i18n::tr("Sin álbum"))
             } else {
                 value.to_string()
             }
@@ -5800,7 +5847,7 @@ impl App {
         if self.view == View::Album(album.to_string()) {
             self.view = View::Albums;
         }
-        self.status = Some(format!("{count} canciones quitadas de la biblioteca."));
+        self.status = Some(crate::i18n::trf("{count} canciones quitadas de la biblioteca.", &[crate::i18n::Arg::Named("count", &(count))]));
     }
 
     /// Aplica o quita la foto de fondo; la textura se recarga en `update`.
@@ -5809,7 +5856,7 @@ impl App {
             Some(value) if !value.trim().is_empty() => {
                 let path = PathBuf::from(value.trim());
                 if !path.is_file() {
-                    self.status = Some(String::from("No se encontró ese archivo."));
+                    self.status = Some(String::from(crate::i18n::tr("No se encontró ese archivo.")));
                     return;
                 }
                 self.settings.background = Some(path.to_string_lossy().into_owned());
@@ -5817,12 +5864,12 @@ impl App {
                 // se pueden desactivar en Apariencia.
                 self.settings.image_theme = true;
                 self.bg_input = self.settings.background.clone().unwrap_or_default();
-                self.status = Some(String::from("Fondo aplicado."));
+                self.status = Some(String::from(crate::i18n::tr("Fondo aplicado.")));
             }
             _ => {
                 self.settings.background = None;
                 self.bg_input.clear();
-                self.status = Some(String::from("Fondo quitado."));
+                self.status = Some(String::from(crate::i18n::tr("Fondo quitado.")));
             }
         }
         self.refresh_image_palette();
@@ -6089,7 +6136,8 @@ impl App {
                     .or_else(|| yt_cached_id(&entry.path))?;
                 let title_is_id = entry.title.trim() == id;
                 let artist_missing = entry.artist.trim().is_empty()
-                    || entry.artist.eq_ignore_ascii_case("desconocido");
+                    || entry.artist.eq_ignore_ascii_case("desconocido")
+                    || entry.artist.eq_ignore_ascii_case("unknown");
                 if title_is_id || artist_missing {
                     Some((entry.path.clone(), id))
                 } else {
@@ -6106,7 +6154,7 @@ impl App {
         let targets = self.pending_yt_repairs();
         if targets.is_empty() {
             self.status = Some(String::from(
-                "No hay títulos pendientes: todo tiene nombre y artista.",
+                crate::i18n::tr("No hay títulos pendientes: todo tiene nombre y artista."),
             ));
             return;
         }
@@ -6114,7 +6162,7 @@ impl App {
         let total = targets.len();
         self.repair_done = 0;
         self.repair_total = total;
-        self.status = Some(format!("Reparando títulos… (0/{total})"));
+        self.status = Some(crate::i18n::trf("Reparando títulos… (0/{total})", &[crate::i18n::Arg::Named("total", &(total))]));
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut failed = 0;
@@ -6156,10 +6204,7 @@ impl App {
                         entry.yt_id = Some(id);
                     }
                     self.repair_done += 1;
-                    self.status = Some(format!(
-                        "Reparando títulos… ({}/{})",
-                        self.repair_done, self.repair_total
-                    ));
+                    self.status = Some(crate::i18n::trf("Reparando títulos… ({}/{})", &[crate::i18n::Arg::Pos(&(self.repair_done)), crate::i18n::Arg::Pos(&(self.repair_total))]));
                 }
                 Ok(RepairMsg::Finished { failed }) => {
                     finished = Some(failed);
@@ -6176,9 +6221,9 @@ impl App {
             self.repair_rx = None;
             save_library(&self.st.library);
             self.status = Some(if failed > 0 {
-                format!("Títulos actualizados ({failed} pistas sin datos en YouTube)")
+                crate::i18n::trf("Títulos actualizados ({failed} pistas sin datos en YouTube)", &[crate::i18n::Arg::Named("failed", &(failed))])
             } else {
-                String::from("Títulos actualizados")
+                String::from(crate::i18n::tr("Títulos actualizados"))
             });
         }
     }
@@ -6227,7 +6272,7 @@ impl App {
     fn add_to_playlist(&mut self, library_idx: usize) {
         let Some(playlist_idx) = self.selected_playlist else {
             self.status = Some(String::from(
-                "Crea o selecciona una playlist antes de añadir canciones.",
+                crate::i18n::tr("Crea o selecciona una playlist antes de añadir canciones."),
             ));
             return;
         };
@@ -6245,7 +6290,7 @@ impl App {
         }
         if changed {
             save_playlists(&self.playlists);
-            self.status = Some(String::from("Canción añadida a la playlist."));
+            self.status = Some(String::from(crate::i18n::tr("Canción añadida a la playlist.")));
         }
     }
 
@@ -6255,7 +6300,7 @@ impl App {
             return;
         }
         if self.playlists.iter().any(|playlist| playlist.name == name) {
-            self.status = Some(String::from("Ya existe una playlist con ese nombre."));
+            self.status = Some(String::from(crate::i18n::tr("Ya existe una playlist con ese nombre.")));
             return;
         }
         self.playlists.push(Playlist {
@@ -6292,7 +6337,7 @@ impl App {
         }
         let indices = self.queue_from_playlist(index);
         if indices.is_empty() {
-            self.status = Some(String::from("La playlist no tiene pistas disponibles."));
+            self.status = Some(String::from(crate::i18n::tr("La playlist no tiene pistas disponibles.")));
             return;
         }
         self.st.queue = indices;
@@ -6425,14 +6470,14 @@ impl App {
                 self.yt_version = Some(update.new.clone());
                 if update.old.as_deref() != Some(update.new.as_str()) {
                     self.status = Some(match update.old {
-                        Some(old) => format!("yt-dlp actualizado de {old} a {}", update.new),
-                        None => format!("yt-dlp instalado: versión {}", update.new),
+                        Some(old) => crate::i18n::trf("yt-dlp actualizado de {old} a {}", &[crate::i18n::Arg::Pos(&(update.new)), crate::i18n::Arg::Named("old", &(old))]),
+                        None => crate::i18n::trf("yt-dlp instalado: versión {}", &[crate::i18n::Arg::Pos(&(update.new))]),
                     });
                 }
             }
             Err(err) => {
                 self.yt_ok = yt::installed();
-                self.status = Some(format!("no se pudo actualizar yt-dlp: {err}"));
+                self.status = Some(crate::i18n::trf("no se pudo actualizar yt-dlp: {err}", &[crate::i18n::Arg::Named("err", &(err))]));
             }
         }
     }
@@ -6444,7 +6489,7 @@ impl App {
         }
         if !self.yt_ok {
             self.status = Some(String::from(
-                "yt-dlp no está disponible: pulsa «Descargar yt-dlp» en YouTube Music.",
+                crate::i18n::tr("yt-dlp no está disponible: pulsa «Descargar yt-dlp» en YouTube Music."),
             ));
             return;
         }
@@ -6499,14 +6544,14 @@ impl App {
             .map(|entry| entry.path.clone())
         {
             self.register_yt_track(result, path);
-            self.status = Some(format!("«{title}» ya estaba descargada y se añadió a la cola."));
+            self.status = Some(crate::i18n::trf("«{title}» ya estaba descargada y se añadió a la cola.", &[crate::i18n::Arg::Named("title", &(title))]));
             return;
         }
 
         let cached = yt_cache_path(&result.id);
         if cached.is_file() {
             self.register_yt_track(result, cached);
-            self.status = Some(format!("«{title}» añadida a la cola."));
+            self.status = Some(crate::i18n::trf("«{title}» añadida a la cola.", &[crate::i18n::Arg::Named("title", &(title))]));
             return;
         }
 
@@ -6517,12 +6562,12 @@ impl App {
             .unwrap_or(false)
             || self.download_queue.iter().any(|item| item.id == result.id);
         if already_queued {
-            self.status = Some(format!("«{title}» ya está en la cola de descargas."));
+            self.status = Some(crate::i18n::trf("«{title}» ya está en la cola de descargas.", &[crate::i18n::Arg::Named("title", &(title))]));
             return;
         }
 
         self.download_queue.push_back(result);
-        self.status = Some(format!("«{title}» en cola para descargar…"));
+        self.status = Some(crate::i18n::trf("«{title}» en cola para descargar…", &[crate::i18n::Arg::Named("title", &(title))]));
         self.start_next_download();
     }
 
@@ -6534,7 +6579,7 @@ impl App {
         let Some(result) = self.download_queue.pop_front() else {
             return;
         };
-        self.status = Some(format!("Descargando «{}»…", result.title));
+        self.status = Some(crate::i18n::trf("Descargando «{}»…", &[crate::i18n::Arg::Pos(&(result.title))]));
         self.downloading = Some(result.clone());
 
         let (tx, rx) = std::sync::mpsc::channel();
@@ -6557,7 +6602,7 @@ impl App {
                 self.downloading = None;
                 let title = result.title.clone();
                 self.register_yt_track(result, path);
-                self.status = Some(format!("«{title}» descargada y añadida a la cola."));
+                self.status = Some(crate::i18n::trf("«{title}» descargada y añadida a la cola.", &[crate::i18n::Arg::Named("title", &(title))]));
                 self.start_next_download();
             }
             Ok(Err(err)) => {
@@ -6728,22 +6773,19 @@ impl App {
         }
         let path = Self::expand_folder_path(raw);
         if !path.is_dir() {
-            self.status = Some(format!("La carpeta «{}» no existe.", path.display()));
+            self.status = Some(crate::i18n::trf("La carpeta «{}» no existe.", &[crate::i18n::Arg::Pos(&(path.display()))]));
             return;
         }
         let text = path.to_string_lossy().into_owned();
         if self.settings.watched_folders.iter().any(|f| f == &text) {
-            self.status = Some(String::from("Esa carpeta ya está vigilada."));
+            self.status = Some(String::from(crate::i18n::tr("Esa carpeta ya está vigilada.")));
             return;
         }
         self.settings.watched_folders.push(text);
         save_settings(&self.settings);
         // Se escanea ya mismo, sin esperar a la siguiente vuelta.
         self.watch_scan_at = None;
-        self.status = Some(format!(
-            "Carpeta vigilada: {}. Lo que aparezca se añadirá solo.",
-            path.display()
-        ));
+        self.status = Some(crate::i18n::trf("Carpeta vigilada: {}. Lo que aparezca se añadirá solo.", &[crate::i18n::Arg::Pos(&(path.display()))]));
     }
 
     /// Quita una carpeta de las vigiladas; las canciones ya añadidas quedan.
@@ -6753,9 +6795,7 @@ impl App {
         }
         let removed = self.settings.watched_folders.remove(index);
         save_settings(&self.settings);
-        self.status = Some(format!(
-            "«{removed}» ya no se vigila; sus canciones siguen en la biblioteca."
-        ));
+        self.status = Some(crate::i18n::trf("«{removed}» ya no se vigila; sus canciones siguen en la biblioteca.", &[crate::i18n::Arg::Named("removed", &(removed))]));
     }
 
     /// Cada 30 s mira las carpetas vigiladas y añade lo que haya entrado.
@@ -6798,7 +6838,7 @@ impl App {
             match yt_resolve(&url) {
                 Ok(list) if list.is_empty() => {
                     let _ = tx.send(ImportMsg::Failed(String::from(
-                        "el enlace no contiene pistas reconocibles",
+                        crate::i18n::tr("el enlace no contiene pistas reconocibles"),
                     )));
                 }
                 Ok(list) => {
@@ -6814,7 +6854,7 @@ impl App {
                         IMPORT_MAX,
                         move |item: SearchResult| {
                             if import_cancelled(&work_cancel) {
-                                return Err(String::from(IMPORT_CANCELLED));
+                                return Err(String::from(import_cancelled_message()));
                             }
                             let id = item.id.clone();
                             let outcome = yt_fetch_retry(&id, &work_cancel)
@@ -6857,13 +6897,9 @@ impl App {
         self.import_order = ImportOrder::default();
         let done = self.import_done.saturating_sub(self.import_errors);
         self.status = Some(if done == 0 {
-            String::from("Importación cancelada; no se descargó ninguna pista nueva.")
+            String::from(crate::i18n::tr("Importación cancelada; no se descargó ninguna pista nueva."))
         } else {
-            format!(
-                "Importación cancelada; se conservan las {done} {} ya descargada{}.",
-                if done == 1 { "canción" } else { "canciones" },
-                if done == 1 { "" } else { "s" },
-            )
+            crate::i18n::trf("Importación cancelada; se conservan las {done} {} ya descargada{}.", &[crate::i18n::Arg::Pos(&(if done == 1 { crate::i18n::tr("canción") } else { crate::i18n::tr("canciones") })), crate::i18n::Arg::Pos(&(if done == 1 { "" } else { "s" })), crate::i18n::Arg::Named("done", &(done))])
         });
     }
 
@@ -6908,20 +6944,9 @@ impl App {
                 self.import_total = 0;
                 let ok = self.import_done.saturating_sub(self.import_errors);
                 self.status = Some(if self.import_errors == 0 {
-                    format!(
-                        "{ok} {} importada{} y añadida{} a la cola.",
-                        if ok == 1 { "canción" } else { "canciones" },
-                        if ok == 1 { "" } else { "s" },
-                        if ok == 1 { "" } else { "s" },
-                    )
+                    crate::i18n::trf("{ok} {} importada{} y añadida{} a la cola.", &[crate::i18n::Arg::Pos(&(if ok == 1 { crate::i18n::tr("canción") } else { crate::i18n::tr("canciones") })), crate::i18n::Arg::Pos(&(if ok == 1 { "" } else { "s" })), crate::i18n::Arg::Pos(&(if ok == 1 { "" } else { "s" })), crate::i18n::Arg::Named("ok", &(ok))])
                 } else {
-                    format!(
-                        "{ok} {} importada{} a la cola; {} no se pudo{} descargar.",
-                        if ok == 1 { "canción" } else { "canciones" },
-                        if ok == 1 { "" } else { "s" },
-                        self.import_errors,
-                        if self.import_errors == 1 { "" } else { "ieron" },
-                    )
+                    crate::i18n::trf("{ok} {} importada{} a la cola; {} no se pudo{} descargar.", &[crate::i18n::Arg::Pos(&(if ok == 1 { crate::i18n::tr("canción") } else { crate::i18n::tr("canciones") })), crate::i18n::Arg::Pos(&(if ok == 1 { "" } else { "s" })), crate::i18n::Arg::Pos(&(self.import_errors)), crate::i18n::Arg::Pos(&(if self.import_errors == 1 { "" } else { "ieron" })), crate::i18n::Arg::Named("ok", &(ok))])
                 });
             }
             ImportMsg::Failed(err) => {
@@ -6959,12 +6984,9 @@ impl App {
         match export_backup_zip(&path, &data_dir()) {
             Ok(count) => {
                 self.backup_input = path.to_string_lossy().into_owned();
-                self.status = Some(format!(
-                    "Copia exportada: {count} archivos en {}",
-                    path.display()
-                ));
+                self.status = Some(crate::i18n::trf("Copia exportada: {count} archivos en {}", &[crate::i18n::Arg::Pos(&(path.display())), crate::i18n::Arg::Named("count", &(count))]));
             }
-            Err(err) => self.status = Some(format!("No se pudo exportar la copia: {err}")),
+            Err(err) => self.status = Some(crate::i18n::trf("No se pudo exportar la copia: {err}", &[crate::i18n::Arg::Named("err", &(err))])),
         }
     }
 
@@ -6972,15 +6994,12 @@ impl App {
     fn prepare_import_backup(&mut self, raw: &str) {
         let path = Self::backup_path(raw);
         if !path.is_file() {
-            self.status = Some(format!("No se encontró la copia: {}", path.display()));
+            self.status = Some(crate::i18n::trf("No se encontró la copia: {}", &[crate::i18n::Arg::Pos(&(path.display()))]));
             return;
         }
         self.confirm = Some(Confirm {
-            title: String::from("Importar copia de seguridad"),
-            body: format!(
-                "Se sustituirán la biblioteca, las playlists, la cola, los ajustes, el audio, los favoritos, las estadísticas, el historial y las letras por los de {}. ¿Continuar?",
-                path.display()
-            ),
+            title: String::from(crate::i18n::tr("Importar copia de seguridad")),
+            body: crate::i18n::trf("Se sustituirán la biblioteca, las playlists, la cola, los ajustes, el audio, los favoritos, las estadísticas, el historial y las letras por los de {}. ¿Continuar?", &[crate::i18n::Arg::Pos(&(path.display()))]),
             action: Action::ConfirmImportBackup(path.to_string_lossy().into_owned()),
         });
     }
@@ -6991,11 +7010,9 @@ impl App {
         match import_backup_zip(&path, &data_dir()) {
             Ok(count) => {
                 self.reload_from_disk();
-                self.status = Some(format!(
-                    "Copia importada: {count} archivos. Se sustituyeron los datos anteriores."
-                ));
+                self.status = Some(crate::i18n::trf("Copia importada: {count} archivos. Se sustituyeron los datos anteriores.", &[crate::i18n::Arg::Named("count", &(count))]));
             }
-            Err(err) => self.status = Some(format!("No se pudo importar la copia: {err}")),
+            Err(err) => self.status = Some(crate::i18n::trf("No se pudo importar la copia: {err}", &[crate::i18n::Arg::Named("err", &(err))])),
         }
     }
 
@@ -7076,7 +7093,7 @@ impl App {
             return;
         };
         if entry.cover.is_some() {
-            self.status = Some(String::from("Esta pista ya tiene carátula."));
+            self.status = Some(String::from(crate::i18n::tr("Esta pista ya tiene carátula.")));
             return;
         }
         let (title, artist) = if self.tag_editor == Some(index) {
@@ -7120,12 +7137,12 @@ impl App {
                 .collect(),
         };
         if targets.is_empty() {
-            self.status = Some(String::from("Todas las pistas ya tienen carátula."));
+            self.status = Some(String::from(crate::i18n::tr("Todas las pistas ya tienen carátula.")));
             return;
         }
         let total = targets.len();
         self.cover_progress = Some((0, total));
-        self.status = Some(format!("Buscando carátulas 0/{total}…"));
+        self.status = Some(crate::i18n::trf("Buscando carátulas 0/{total}…", &[crate::i18n::Arg::Named("total", &(total))]));
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = self.ctx.clone();
         std::thread::spawn(move || {
@@ -7159,7 +7176,7 @@ impl App {
             match rx.try_recv() {
                 Ok(CoverMsg::Progress(done, total)) => {
                     self.cover_progress = Some((done, total));
-                    self.status = Some(format!("Buscando carátulas {done}/{total}…"));
+                    self.status = Some(crate::i18n::trf("Buscando carátulas {done}/{total}…", &[crate::i18n::Arg::Named("done", &(done)), crate::i18n::Arg::Named("total", &(total))]));
                 }
                 Ok(CoverMsg::Found { index, bytes }) => {
                     let Some(entry) = self.st.library.get_mut(index) else {
@@ -7190,11 +7207,11 @@ impl App {
         if let Some((found, missing)) = finished {
             self.cover_rx = None;
             self.cover_progress = None;
-            let pistas = if found == 1 { "pista" } else { "pistas" };
+            let pistas = if found == 1 { crate::i18n::tr("pista") } else { crate::i18n::tr("pistas") };
             self.status = Some(match (found, missing) {
-                (0, _) => String::from("No se encontraron carátulas nuevas."),
-                (f, 0) => format!("{f} {pistas} con carátula nueva."),
-                (f, m) => format!("{f} {pistas} con carátula nueva; {m} sin resultado."),
+                (0, _) => String::from(crate::i18n::tr("No se encontraron carátulas nuevas.")),
+                (f, 0) => crate::i18n::trf("{f} {pistas} con carátula nueva.", &[crate::i18n::Arg::Named("f", &(f)), crate::i18n::Arg::Named("pistas", &(pistas))]),
+                (f, m) => crate::i18n::trf("{f} {pistas} con carátula nueva; {m} sin resultado.", &[crate::i18n::Arg::Named("f", &(f)), crate::i18n::Arg::Named("pistas", &(pistas)), crate::i18n::Arg::Named("m", &(m))]),
             });
         }
     }
@@ -7442,7 +7459,7 @@ impl eframe::App for App {
                 if self.st.playing {
                     self.st.stop();
                 }
-                self.status = Some(String::from("Temporizador: reproducción detenida."));
+                self.status = Some(String::from(crate::i18n::tr("Temporizador: reproducción detenida.")));
             } else {
                 // En los últimos segundos el volumen baja poco a poco hasta cero.
                 let left = (at - now).as_secs_f32();
@@ -8446,7 +8463,7 @@ fn run_check() -> Result<(), String> {
             IMPORT_MAX,
             move |n| {
                 if import_cancelled(&flag) {
-                    return Err(String::from(IMPORT_CANCELLED));
+                    return Err(String::from(import_cancelled_message()));
                 }
                 count.fetch_add(1, Ordering::SeqCst);
                 Ok(n)
@@ -8471,7 +8488,7 @@ fn run_check() -> Result<(), String> {
             1,
             move |n| {
                 if import_cancelled(&flag) {
-                    return Err(String::from(IMPORT_CANCELLED));
+                    return Err(String::from(import_cancelled_message()));
                 }
                 let seen = done_count.fetch_add(1, Ordering::SeqCst) + 1;
                 if seen == 2 {
@@ -8487,7 +8504,7 @@ fn run_check() -> Result<(), String> {
         let kept = results.iter().filter(|r| r.is_ok()).count();
         let skipped = results
             .iter()
-            .filter(|r| matches!(r, Err(e) if e == IMPORT_CANCELLED))
+            .filter(|r| matches!(r, Err(e) if e == import_cancelled_message()))
             .count();
         if downloaded.load(Ordering::SeqCst) != 2 || kept != 2 || skipped != 6 {
             return Err(format!(
@@ -8671,6 +8688,7 @@ fn run_check() -> Result<(), String> {
         ],
         now_queue: false,
         watch_subfolders: false,
+        lang: None,
     };
     save_settings_at(&settings_test, &appearance);
     let appearance_loaded = load_settings_at(&settings_test);
@@ -9186,7 +9204,7 @@ fn run_check() -> Result<(), String> {
         ];
         for (name, content) in samples {
             std::fs::write(dir.join(name), content)
-                .map_err(|e| format!("no se pudo escribir {name}: {e}"))?;
+                .map_err(|e| crate::i18n::trf("no se pudo escribir {name}: {e}", &[crate::i18n::Arg::Named("name", &(name)), crate::i18n::Arg::Named("e", &(e))]))?;
         }
         std::fs::write(dir.join("lyrics").join("uno.lrc"), "[00:01.00]Hola\n")
             .map_err(|e| format!("no se pudo escribir la letra de prueba: {e}"))?;
@@ -9319,6 +9337,11 @@ pub fn run_desktop() -> eframe::Result<()> {
     }
 
     let settings = load_settings();
+    let english = match settings.lang {
+        Some(lang) => lang == Lang::En,
+        None => crate::i18n::system_english(),
+    };
+    crate::i18n::set_english(english);
     let (width, height) = settings
         .window
         .map(|(_, _, width, height)| (width.max(720.0), height.max(520.0)))

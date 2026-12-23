@@ -49,5 +49,5 @@ impl Mpris {
 
 /// `--check`: MPRIS no existe fuera de Linux de escritorio, así que se omite.
 pub fn bus_check() -> std::result::Result<String, String> {
-    Err(String::from("MPRIS solo existe en Linux de escritorio"))
+    Err(String::from(crate::i18n::tr("MPRIS solo existe en Linux de escritorio")))
 }

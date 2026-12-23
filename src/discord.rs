@@ -78,7 +78,7 @@ impl Client {
             }
         }
         Err(String::from(
-            "no se encontró Discord abierto (socket discord-ipc-0)",
+            crate::i18n::tr("no se encontró Discord abierto (socket discord-ipc-0)"),
         ))
     }
 
@@ -95,7 +95,7 @@ impl Client {
         } else if let Some(message) = error_message(&compact) {
             Err(message)
         } else {
-            Err(String::from("Discord no aceptó el handshake"))
+            Err(String::from(crate::i18n::tr("Discord no aceptó el handshake")))
         }
     }
 
@@ -125,7 +125,7 @@ impl Client {
 
     fn command(&mut self, args: &str) -> Result<(), String> {
         if self.stream.is_none() {
-            return Err(String::from("sin conexión con Discord"));
+            return Err(String::from(crate::i18n::tr("sin conexión con Discord")));
         }
         self.nonce += 1;
         let nonce = format!("{}-{}", now_ms(), self.nonce);
@@ -145,37 +145,37 @@ impl Client {
         let stream = self
             .stream
             .as_mut()
-            .ok_or_else(|| String::from("sin conexión con Discord"))?;
+            .ok_or_else(|| String::from(crate::i18n::tr("sin conexión con Discord")))?;
         let mut frame = Vec::with_capacity(8 + payload.len());
         frame.extend_from_slice(&opcode.to_le_bytes());
         frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
         frame.extend_from_slice(payload.as_bytes());
         stream
             .write_all(&frame)
-            .map_err(|err| format!("no se pudo escribir a Discord: {err}"))?;
+            .map_err(|err| crate::i18n::trf("no se pudo escribir a Discord: {err}", &[crate::i18n::Arg::Named("err", &(err))]))?;
         stream
             .flush()
-            .map_err(|err| format!("no se pudo escribir a Discord: {err}"))
+            .map_err(|err| crate::i18n::trf("no se pudo escribir a Discord: {err}", &[crate::i18n::Arg::Named("err", &(err))]))
     }
 
     fn recv(&mut self) -> Result<String, String> {
         let stream = self
             .stream
             .as_mut()
-            .ok_or_else(|| String::from("sin conexión con Discord"))?;
+            .ok_or_else(|| String::from(crate::i18n::tr("sin conexión con Discord")))?;
         let mut header = [0u8; 8];
         stream
             .read_exact(&mut header)
-            .map_err(|err| format!("Discord no respondió: {err}"))?;
+            .map_err(|err| crate::i18n::trf("Discord no respondió: {err}", &[crate::i18n::Arg::Named("err", &(err))]))?;
         let opcode = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
         let length = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
         if length > 1024 * 1024 {
-            return Err(String::from("respuesta de Discord demasiado grande"));
+            return Err(String::from(crate::i18n::tr("respuesta de Discord demasiado grande")));
         }
         let mut data = vec![0u8; length];
         stream
             .read_exact(&mut data)
-            .map_err(|err| format!("Discord no respondió: {err}"))?;
+            .map_err(|err| crate::i18n::trf("Discord no respondió: {err}", &[crate::i18n::Arg::Named("err", &(err))]))?;
         let _ = opcode;
         Ok(String::from_utf8_lossy(&data).into_owned())
     }

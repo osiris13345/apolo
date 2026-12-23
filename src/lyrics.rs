@@ -141,7 +141,7 @@ pub fn cache_path(track: &Path) -> PathBuf {
     let slug: String = track
         .file_stem()
         .and_then(|stem| stem.to_str())
-        .unwrap_or("pista")
+        .unwrap_or(crate::i18n::tr("pista"))
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '_' })
         .take(48)
@@ -173,7 +173,7 @@ pub fn save_cached(track: &Path, text: &str) {
 pub fn fetch(title: &str, artist: &str, album: &str, duration: f64) -> Result<String, String> {
     if title.trim().is_empty() || artist.trim().is_empty() {
         return Err(String::from(
-            "La pista no tiene título o artista para buscar la letra.",
+            crate::i18n::tr("La pista no tiene título o artista para buscar la letra."),
         ));
     }
     let mut query = format!(
@@ -187,7 +187,7 @@ pub fn fetch(title: &str, artist: &str, album: &str, duration: f64) -> Result<St
     if duration > 1.0 {
         query.push_str(&format!("&duration={}", duration.round() as u64));
     }
-    let mut last_error = String::from("No se pudo consultar LRCLIB (¿sin conexión?)");
+    let mut last_error = String::from(crate::i18n::tr("No se pudo consultar LRCLIB (¿sin conexión?)"));
     for candidate in [query, format!(
         "artist_name={}&track_name={}",
         encode(artist.trim()),
@@ -203,7 +203,7 @@ pub fn fetch(title: &str, artist: &str, album: &str, duration: f64) -> Result<St
         if let Some(text) = json_string(&json, "plainLyrics") {
             return Ok(text);
         }
-        last_error = String::from("LRCLIB no tiene la letra de esta pista.");
+        last_error = String::from(crate::i18n::tr("LRCLIB no tiene la letra de esta pista."));
     }
     Err(last_error)
 }

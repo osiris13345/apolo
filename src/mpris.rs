@@ -300,5 +300,5 @@ pub fn bus_check() -> std::result::Result<String, String> {
         let _ = tx.send(result);
     });
     rx.recv_timeout(Duration::from_secs(5))
-        .map_err(|_| String::from("el bus de sesión no respondió"))?
+        .map_err(|_| String::from(crate::i18n::tr("el bus de sesión no respondió")))?
 }

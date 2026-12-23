@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=APOLO
+GenericName=Music Player
+Comment=Music player for local files and YouTube Music
+Exec=music-player
+Icon=io.github.osiris13345.Apolo
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;player;audio;youtube;
+StartupWMClass=apolo

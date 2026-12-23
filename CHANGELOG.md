@@ -1,5 +1,17 @@
 # Cambios de APOLO
 
+## 2.3.0 «Deimos»
+
+### Interfaz
+
+- **Interfaz en inglés y español**: todos los textos de la ventana, los avisos, la bandeja y los diálogos tienen traducción al inglés. El idioma se elige en **Apariencia → Idioma / Language** y se guarda en `settings.txt` (`lang=es|en`). Sin elección, sigue el idioma del sistema (español si la configuración regional es `es`, `ca`, `eu` o `gl`; inglés en el resto).
+
+### Todo lo demás
+
+- Igual que la 2.2.3.
+- Archivos nuevos para escritorios: `io.github.osiris13345.Apolo.metainfo.xml` (metadatos AppStream), `io.github.osiris13345.Apolo.desktop` con el id de la aplicación y su icono de 512 px.
+- README principal en inglés; el texto en español pasa a `README.es.md`.
+
 ## 2.2.3 «Deimos»
 
 ### Interfaz

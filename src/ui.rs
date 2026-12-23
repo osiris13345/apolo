@@ -82,7 +82,7 @@ fn accent_swatches(
         for (index, palette) in ACCENTS.iter().enumerate() {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
             let response = response.a11y_selected(
-                format!("Acento {}", palette.name),
+                crate::i18n::trf("Acento {}", &[crate::i18n::Arg::Pos(&(crate::i18n::tr(palette.name)))]),
                 current == index,
             );
             let painter = ui.painter();
@@ -105,7 +105,7 @@ fn accent_swatches(
                     egui::Stroke::new(2.0_f32, theme.accent),
                 );
             }
-            if response.on_hover_text(palette.name).clicked() {
+            if response.on_hover_text(crate::i18n::tr(palette.name)).clicked() {
                 actions.push(Action::SetAccent(index));
             }
         }
@@ -435,10 +435,10 @@ fn probe_video(path: &Path, max_secs: f32) -> Result<(u32, u32), String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|_| {
-            String::from("Los fondos de vídeo necesitan ffmpeg instalado en el sistema.")
+            String::from(crate::i18n::tr("Los fondos de vídeo necesitan ffmpeg instalado en el sistema."))
         })?;
     if !output.status.success() {
-        return Err(String::from("No se pudo leer ese vídeo."));
+        return Err(String::from(crate::i18n::tr("No se pudo leer ese vídeo.")));
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let mut width = 0u32;
@@ -454,12 +454,15 @@ fn probe_video(path: &Path, max_secs: f32) -> Result<(u32, u32), String> {
         }
     }
     if width == 0 || height == 0 {
-        return Err(String::from("Ese archivo no tiene imagen de vídeo."));
+        return Err(String::from(crate::i18n::tr("Ese archivo no tiene imagen de vídeo.")));
     }
     if duration > max_secs + 0.5 {
-        return Err(format!(
-            "El vídeo dura {:.0} s; el máximo para un fondo es {:.0} s.",
-            duration, max_secs
+        return Err(crate::i18n::trf(
+            "El vídeo dura {} s; el máximo para un fondo es {} s.",
+            &[
+                crate::i18n::Arg::Pos(&format!("{:.0}", duration)),
+                crate::i18n::Arg::Pos(&format!("{:.0}", max_secs)),
+            ],
         ));
     }
     Ok((width, height))
@@ -530,7 +533,7 @@ fn load_video(ctx: &egui::Context, path: &Path) -> Result<VideoBackground, Strin
     let height = even(source_h as f32 * scale) as usize;
     let frames = spawn_video_frames(path.to_path_buf(), width, height);
     let first = frames.recv_timeout(Duration::from_secs(4)).map_err(|_| {
-        String::from("ffmpeg no pudo decodificar ese vídeo.")
+        String::from(crate::i18n::tr("ffmpeg no pudo decodificar ese vídeo."))
     })?;
     let texture = ctx.load_texture("fondo-video", first, egui::TextureOptions::LINEAR);
     Ok(VideoBackground { frames, texture })
@@ -588,13 +591,15 @@ pub(crate) struct TrackRow {
 }
 
 /// Nombre del grupo para las pistas sin álbum.
-const SIN_ALBUM: &str = "Sin álbum";
+fn sin_album() -> &'static str {
+    crate::i18n::tr("Sin álbum")
+}
 
 /// Álbum visible de una pista (o el marcador de «sin álbum»).
 fn album_label(entry: &super::LibraryEntry) -> String {
     let value = entry.album.trim();
     if value.is_empty() {
-        String::from(SIN_ALBUM)
+        String::from(sin_album())
     } else {
         value.to_string()
     }
@@ -901,9 +906,9 @@ fn hero_content_height(
     height += gap_large;
 
     // Píldoras de 33 px que se envuelven con la separación del propio panel.
-    let pills = hero_pill_width(ui, "Reproducir", PILL_ICON)
+    let pills = hero_pill_width(ui, crate::i18n::tr("Reproducir"), PILL_ICON)
         + 8.0
-        + hero_pill_width(ui, "Aleatorio", PILL_ICON);
+        + hero_pill_width(ui, crate::i18n::tr("Aleatorio"), PILL_ICON);
     let pill_rows = if pills <= column { 1.0 } else { 2.0 };
     height += pill_rows * 33.0 + (pill_rows - 1.0) * ui.spacing().item_spacing.y;
     height
@@ -1073,18 +1078,24 @@ fn ease_out(t: f32) -> f32 {
 /// como «1 artistas» o «1 reproducciones».
 fn plural(n: usize, one: &str, many: &str) -> String {
     if n == 1 {
-        format!("1 {one}")
+        crate::i18n::trf("1 {one}", &[crate::i18n::Arg::Named("one", &(one))])
     } else {
-        format!("{n} {many}")
+        crate::i18n::trf("{n} {many}", &[crate::i18n::Arg::Named("n", &(n)), crate::i18n::Arg::Named("many", &(many))])
     }
 }
 
 fn fmt_listen(secs: u64) -> String {
     let minutes = secs / 60;
     if minutes < 60 {
-        format!("{minutes} min")
+        crate::i18n::trf("{minutes} min", &[crate::i18n::Arg::Named("minutes", &(minutes))])
     } else {
-        format!("{} h {:02} min", minutes / 60, minutes % 60)
+        crate::i18n::trf(
+            "{} h {} min",
+            &[
+                crate::i18n::Arg::Pos(&(minutes / 60)),
+                crate::i18n::Arg::Pos(&format!("{:02}", minutes % 60)),
+            ],
+        )
     }
 }
 
@@ -1096,13 +1107,13 @@ fn ago_label(stamp: i64) -> String {
         .unwrap_or(stamp);
     let diff = (now - stamp).max(0);
     if diff < 60 {
-        String::from("hace un momento")
+        String::from(crate::i18n::tr("hace un momento"))
     } else if diff < 3_600 {
-        format!("hace {} min", diff / 60)
+        crate::i18n::trf("hace {} min", &[crate::i18n::Arg::Pos(&(diff / 60))])
     } else if diff < 86_400 {
-        format!("hace {} h", diff / 3_600)
+        crate::i18n::trf("hace {} h", &[crate::i18n::Arg::Pos(&(diff / 3_600))])
     } else {
-        format!("hace {} días", diff / 86_400)
+        crate::i18n::trf("hace {} días", &[crate::i18n::Arg::Pos(&(diff / 86_400))])
     }
 }
 
@@ -1198,7 +1209,7 @@ fn icon_row(
     let response = response.a11y(if subtitle.is_empty() {
         title.to_string()
     } else {
-        format!("{title}, {subtitle}")
+        crate::i18n::trf("{title}, {subtitle}", &[crate::i18n::Arg::Named("title", &(title)), crate::i18n::Arg::Named("subtitle", &(subtitle))])
     });
     let hover = ui
         .ctx()
@@ -1261,7 +1272,7 @@ fn album_tile(
     actions: &mut Vec<Action>,
 ) {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 62.0), Sense::click());
-    let response = response.a11y(format!("Álbum {name}"));
+    let response = response.a11y(crate::i18n::trf("Álbum {name}", &[crate::i18n::Arg::Named("name", &(name))]));
     let hover = ui
         .ctx()
         .animate_bool_with_time(response.id, response.hovered(), motion(ui, 0.10));
@@ -1581,7 +1592,7 @@ impl App {
                     |ui| {
                         ui.label(RichText::new("APOLO").size(15.0).strong());
                         ui.label(
-                            RichText::new(format!("{APP_VERSION} · {APP_CODENAME}"))
+                            RichText::new(crate::i18n::trf("{APP_VERSION} · {APP_CODENAME}", &[crate::i18n::Arg::Named("APP_VERSION", &(APP_VERSION)), crate::i18n::Arg::Named("APP_CODENAME", &(APP_CODENAME))]))
                                 .size(9.5)
                                 .color(self.theme.text_secondary),
                         );
@@ -1615,7 +1626,7 @@ impl App {
                                     ui.add(
                                         egui::TextEdit::singleline(&mut self.filter)
                                             .id(search_id)
-                                            .hint_text("Buscar en tu música…")
+                                            .hint_text(crate::i18n::tr("Buscar en tu música…"))
                                             .desired_width((search_width - 66.0).max(80.0))
                                             .frame(false),
                                     );
@@ -1632,11 +1643,11 @@ impl App {
                         let light = self.settings.kind.is_light();
                         if super::icon_button(ui, Icon::Sun, 20.0, self.theme.text_secondary, false)
                             .a11y(if light {
-                                "Cambiar al tema oscuro"
+                                crate::i18n::tr("Cambiar al tema oscuro")
                             } else {
-                                "Cambiar al tema claro"
+                                crate::i18n::tr("Cambiar al tema claro")
                             })
-                            .on_hover_text(if light { "Tema oscuro" } else { "Tema claro" })
+                            .on_hover_text(if light { crate::i18n::tr("Tema oscuro") } else { crate::i18n::tr("Tema claro") })
                             .clicked()
                         {
                             actions.push(Action::ToggleTheme);
@@ -1653,8 +1664,8 @@ impl App {
                             },
                             self.appearance_window,
                         )
-                        .a11y("Apariencia")
-                        .on_hover_text("Apariencia")
+                        .a11y(crate::i18n::tr("Apariencia"))
+                        .on_hover_text(crate::i18n::tr("Apariencia"))
                         .clicked()
                         {
                             self.appearance_window = !self.appearance_window;
@@ -1684,13 +1695,13 @@ impl App {
                         let _ = logo_id;
 
                         let views = [
-                            (View::Home, Icon::Home, "Inicio"),
-                            (View::Library, Icon::Library, "Biblioteca"),
-                            (View::Favorites, Icon::MusicNote, "Favoritos"),
-                            (View::Albums, Icon::Disc, "Álbumes"),
-                            (View::Artists, Icon::Person, "Artistas"),
-                            (View::Queue, Icon::Queue, "Cola de reproducción"),
-                            (View::YouTube, Icon::YouTube, "YouTube Music"),
+                            (View::Home, Icon::Home, crate::i18n::tr("Inicio")),
+                            (View::Library, Icon::Library, crate::i18n::tr("Biblioteca")),
+                            (View::Favorites, Icon::MusicNote, crate::i18n::tr("Favoritos")),
+                            (View::Albums, Icon::Disc, crate::i18n::tr("Álbumes")),
+                            (View::Artists, Icon::Person, crate::i18n::tr("Artistas")),
+                            (View::Queue, Icon::Queue, crate::i18n::tr("Cola de reproducción")),
+                            (View::YouTube, Icon::YouTube, crate::i18n::tr("YouTube Music")),
                         ];
                         for (view, icon, label) in views {
                             // YouTube Music no existe en móvil: necesita yt-dlp.
@@ -1719,7 +1730,7 @@ impl App {
 
                         if playlists.is_empty() {
                             ui.label(
-                                RichText::new("Aún no hay playlists.")
+                                RichText::new(crate::i18n::tr("Aún no hay playlists."))
                                     .size(10.5)
                                     .color(self.theme.text_secondary),
                             );
@@ -1732,7 +1743,7 @@ impl App {
                                 Sense::click(),
                             );
                             let response = response.a11y_selected(
-                                format!("Playlist {name}"),
+                                crate::i18n::trf("Playlist {name}", &[crate::i18n::Arg::Named("name", &(name))]),
                                 active,
                             );
                             focus_ring(ui, rect, &response, self.theme.accent, 9.0);
@@ -1806,15 +1817,13 @@ impl App {
                                     response.id.with("borrar"),
                                     Sense::click(),
                                 )
-                                .a11y(format!("Eliminar la playlist {name}"));
+                                .a11y(crate::i18n::trf("Eliminar la playlist {name}", &[crate::i18n::Arg::Named("name", &(name))]));
 
                             let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
                             if trash.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 self.confirm = Some(Confirm {
-                                    title: String::from("Eliminar playlist"),
-                                    body: format!(
-                                        "Se eliminará la playlist «{name}». Las canciones siguen en tu biblioteca y en el disco."
-                                    ),
+                                    title: String::from(crate::i18n::tr("Eliminar playlist")),
+                                    body: crate::i18n::trf("Se eliminará la playlist «{name}». Las canciones siguen en tu biblioteca y en el disco.", &[crate::i18n::Arg::Named("name", &(name))]),
                                     action: Action::DeletePlaylist(index),
                                 });
                             } else if response.clicked() {
@@ -1826,11 +1835,11 @@ impl App {
                         // Sugerencias de nombre.
                         ui.horizontal_wrapped(|ui| {
                             for suggestion in [
-                                "Para animar el día",
-                                "Concentración",
-                                "Noche tranquila",
-                                "Entrenamiento",
-                                "Lluvia",
+                                crate::i18n::tr("Para animar el día"),
+                                crate::i18n::tr("Concentración"),
+                                crate::i18n::tr("Noche tranquila"),
+                                crate::i18n::tr("Entrenamiento"),
+                                crate::i18n::tr("Lluvia"),
                             ] {
                                 if appearance_chip(
                                     ui,
@@ -1859,7 +1868,7 @@ impl App {
                                     let width = (ui.available_width() - 26.0).max(60.0);
                                     let response = ui.add(
                                         egui::TextEdit::singleline(&mut self.new_playlist_name)
-                                            .hint_text("Nueva playlist…")
+                                            .hint_text(crate::i18n::tr("Nueva playlist…"))
                                             .desired_width(width)
                                             .frame(false),
                                     );
@@ -1872,7 +1881,7 @@ impl App {
                                         self.theme.text_secondary,
                                         false,
                                     )
-                                    .a11y("Crear playlist")
+                                    .a11y(crate::i18n::tr("Crear playlist"))
                                     .clicked()
                                         || enter
                                     {
@@ -1894,7 +1903,7 @@ impl App {
                                 self.theme.text_secondary,
                             );
                             ui.label(
-                                RichText::new("AÑADIR MÚSICA")
+                                RichText::new(crate::i18n::tr("AÑADIR MÚSICA"))
                                     .size(9.0)
                                     .color(self.theme.text_secondary),
                             );
@@ -1902,7 +1911,7 @@ impl App {
                         ui.add_space(4.0);
                         if appearance_chip(
                             ui,
-                            "Escanear carpetas",
+                            crate::i18n::tr("Escanear carpetas"),
                             false,
                             self.theme.accent,
                             &self.theme,
@@ -1915,7 +1924,7 @@ impl App {
                         // Las funciones de mantenimiento (ruta manual y reparación
                         // de títulos de YouTube) se ocultan tras «Más» para no
                         // ensuciar la sidebar.
-                        ui.collapsing("Más", |ui| {
+                        ui.collapsing(crate::i18n::tr("Más"), |ui| {
                             let response = egui::Frame::new()
                                 .fill(self.theme.card_background)
                                 .stroke(egui::Stroke::new(
@@ -1927,7 +1936,7 @@ impl App {
                                 .show(ui, |ui| {
                                     ui.add(
                                         egui::TextEdit::singleline(&mut self.path_input)
-                                            .hint_text("Ruta de una carpeta…")
+                                            .hint_text(crate::i18n::tr("Ruta de una carpeta…"))
                                             .desired_width(f32::INFINITY)
                                             .frame(false),
                                     )
@@ -1944,7 +1953,7 @@ impl App {
                             // APOLO y cada 30 s, sin pulsar nada.
                             ui.add_space(6.0);
                             ui.label(
-                                RichText::new("CARPETAS VIGILADAS")
+                                RichText::new(crate::i18n::tr("CARPETAS VIGILADAS"))
                                     .size(9.0)
                                     .color(self.theme.text_secondary),
                             );
@@ -1952,10 +1961,10 @@ impl App {
                             if ui
                                 .checkbox(
                                     &mut subfolders,
-                                    RichText::new("Incluir subcarpetas").size(10.0),
+                                    RichText::new(crate::i18n::tr("Incluir subcarpetas")).size(10.0),
                                 )
                                 .on_hover_text(
-                                    "Al vigilar una carpeta, escanear también sus subcarpetas",
+                                    crate::i18n::tr("Al vigilar una carpeta, escanear también sus subcarpetas"),
                                 )
                                 .changed()
                             {
@@ -1972,7 +1981,7 @@ impl App {
                                 .show(ui, |ui| {
                                     ui.add(
                                         egui::TextEdit::singleline(&mut self.watch_input)
-                                            .hint_text("Carpeta que se escanea sola…")
+                                            .hint_text(crate::i18n::tr("Carpeta que se escanea sola…"))
                                             .desired_width(f32::INFINITY)
                                             .frame(false),
                                     )
@@ -1987,7 +1996,7 @@ impl App {
                             ui.add_space(3.0);
                             if appearance_chip(
                                 ui,
-                                "Vigilar",
+                                crate::i18n::tr("Vigilar"),
                                 false,
                                 self.theme.accent,
                                 &self.theme,
@@ -2012,7 +2021,7 @@ impl App {
                                     );
                                     if appearance_chip(
                                         ui,
-                                        "Quitar",
+                                        crate::i18n::tr("Quitar"),
                                         false,
                                         self.theme.accent,
                                         &self.theme,
@@ -2029,10 +2038,7 @@ impl App {
                                 ui.horizontal(|ui| {
                                     ui.spinner();
                                     ui.label(
-                                        RichText::new(format!(
-                                            "Reparando {}/{}",
-                                            self.repair_done, self.repair_total
-                                        ))
+                                        RichText::new(crate::i18n::trf("Reparando {}/{}", &[crate::i18n::Arg::Pos(&(self.repair_done)), crate::i18n::Arg::Pos(&(self.repair_total))]))
                                         .size(10.0)
                                         .color(self.theme.text_secondary),
                                     );
@@ -2041,7 +2047,7 @@ impl App {
                                 && self.yt_ok
                                 && appearance_chip(
                                     ui,
-                                    "Reparar títulos de YouTube",
+                                    crate::i18n::tr("Reparar títulos de YouTube"),
                                     false,
                                     self.theme.text,
                                     &self.theme,
@@ -2058,7 +2064,7 @@ impl App {
                                 ui.horizontal(|ui| {
                                     ui.spinner();
                                     ui.label(
-                                        RichText::new(format!("Buscando carátulas {done}/{total}…"))
+                                        RichText::new(crate::i18n::trf("Buscando carátulas {done}/{total}…", &[crate::i18n::Arg::Named("done", &(done)), crate::i18n::Arg::Named("total", &(total))]))
                                             .size(10.0)
                                             .color(self.theme.text_secondary),
                                     );
@@ -2066,13 +2072,13 @@ impl App {
                             } else if self.cover_rx.is_none()
                                 && appearance_chip(
                                     ui,
-                                    "Buscar carátulas que faltan",
+                                    crate::i18n::tr("Buscar carátulas que faltan"),
                                     false,
                                     self.theme.text,
                                     &self.theme,
                                 )
                                 .on_hover_text(
-                                    "Busca en iTunes las carátulas que faltan y las guarda junto a cada pista",
+                                    crate::i18n::tr("Busca en iTunes las carátulas que faltan y las guarda junto a cada pista"),
                                 )
                                 .clicked()
                             {
@@ -2081,7 +2087,7 @@ impl App {
 
                             ui.add_space(8.0);
                             ui.label(
-                                RichText::new("COPIA DE SEGURIDAD")
+                                RichText::new(crate::i18n::tr("COPIA DE SEGURIDAD"))
                                     .size(9.0)
                                     .color(self.theme.text_secondary),
                             );
@@ -2097,7 +2103,7 @@ impl App {
                                     ui.add(
                                         egui::TextEdit::singleline(&mut self.backup_input)
                                             .hint_text(
-                                                "Ruta del .zip (vacío = apolo-copia.zip en datos)…",
+                                                crate::i18n::tr("Ruta del .zip (vacío = apolo-copia.zip en datos)…"),
                                             )
                                             .desired_width(f32::INFINITY)
                                             .frame(false),
@@ -2106,13 +2112,13 @@ impl App {
                             ui.horizontal_wrapped(|ui| {
                                 if appearance_chip(
                                     ui,
-                                    "Exportar copia",
+                                    crate::i18n::tr("Exportar copia"),
                                     false,
                                     self.theme.accent,
                                     &self.theme,
                                 )
                                 .on_hover_text(
-                                    "Crea un zip con biblioteca, playlists, cola, ajustes, audio, favoritos, estadísticas, historial y letras",
+                                    crate::i18n::tr("Crea un zip con biblioteca, playlists, cola, ajustes, audio, favoritos, estadísticas, historial y letras"),
                                 )
                                 .clicked()
                                 {
@@ -2120,13 +2126,13 @@ impl App {
                                 }
                                 if appearance_chip(
                                     ui,
-                                    "Importar copia",
+                                    crate::i18n::tr("Importar copia"),
                                     false,
                                     self.theme.accent,
                                     &self.theme,
                                 )
                                 .on_hover_text(
-                                    "Sustituye los datos actuales por los de un zip de copia; pide confirmación",
+                                    crate::i18n::tr("Sustituye los datos actuales por los de un zip de copia; pide confirmación"),
                                 )
                                 .clicked()
                                 {
@@ -2138,7 +2144,7 @@ impl App {
                         if !self.audio_ok {
                             ui.add_space(6.0);
                             ui.label(
-                                RichText::new("Sin dispositivo de audio.")
+                                RichText::new(crate::i18n::tr("Sin dispositivo de audio."))
                                     .size(10.0)
                                     .color(Color32::from_rgb(235, 130, 120)),
                             );
@@ -2150,10 +2156,7 @@ impl App {
                                     .size(10.0)
                                     .color(self.theme.text_secondary),
                             )
-                            .on_hover_text(format!(
-                                "Los avisos también se guardan en {}",
-                                super::logfile::path().display()
-                            ));
+                            .on_hover_text(crate::i18n::trf("Los avisos también se guardan en {}", &[crate::i18n::Arg::Pos(&(super::logfile::path().display()))]));
                         }
                     });
             });
@@ -2175,7 +2178,7 @@ impl App {
             .st
             .current()
             .map(|entry| entry.title.clone())
-            .unwrap_or_else(|| String::from("Sin reproducción"));
+            .unwrap_or_else(|| String::from(crate::i18n::tr("Sin reproducción")));
         let artist = self
             .st
             .current()
@@ -2218,8 +2221,8 @@ impl App {
                             ui.allocate_exact_size(Vec2::splat(54.0), Sense::click());
                         draw_cover(ui.painter(), cover_rect, cover, seed, 11.0, &self.theme);
                         if cover_resp
-                            .a11y("Abrir la vista Ahora suena")
-                            .on_hover_text("Ahora suena")
+                            .a11y(crate::i18n::tr("Abrir la vista Ahora suena"))
+                            .on_hover_text(crate::i18n::tr("Ahora suena"))
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .clicked()
                         {
@@ -2293,8 +2296,8 @@ impl App {
                             self.theme.text,
                             false,
                         )
-                        .a11y("Anterior")
-                        .on_hover_text("Anterior")
+                        .a11y(crate::i18n::tr("Anterior"))
+                        .on_hover_text(crate::i18n::tr("Anterior"))
                         .clicked()
                         {
                             actions.push(Action::Prev);
@@ -2307,7 +2310,7 @@ impl App {
                             self.theme.accent,
                             self.theme.background,
                         )
-                        .a11y(if playing { "Pausa" } else { "Reproducir" })
+                        .a11y(if playing { crate::i18n::tr("Pausa") } else { crate::i18n::tr("Reproducir") })
                         .clicked()
                         {
                             actions.push(Action::PlayPause);
@@ -2320,8 +2323,8 @@ impl App {
                             self.theme.text,
                             false,
                         )
-                        .a11y("Siguiente")
-                        .on_hover_text("Siguiente")
+                        .a11y(crate::i18n::tr("Siguiente"))
+                        .on_hover_text(crate::i18n::tr("Siguiente"))
                         .clicked()
                         {
                             actions.push(Action::Next);
@@ -2334,8 +2337,8 @@ impl App {
                             self.theme.text,
                             false,
                         )
-                        .a11y("Detener")
-                        .on_hover_text("Detener")
+                        .a11y(crate::i18n::tr("Detener"))
+                        .on_hover_text(crate::i18n::tr("Detener"))
                         .clicked()
                         {
                             actions.push(Action::Stop);
@@ -2355,7 +2358,7 @@ impl App {
                                 0.0
                             };
                             if let Some(value) =
-                                seek_bar(ui, fraction, bar_width, &self.theme, false, "Progreso de la pista")
+                                seek_bar(ui, fraction, bar_width, &self.theme, false, crate::i18n::tr("Progreso de la pista"))
                             {
                                 actions.push(Action::Seek(value as f64 * duration));
                             }
@@ -2385,7 +2388,7 @@ impl App {
                         ui.add_space(4.0);
                         let slider_width = (right_width - 156.0).max(46.0);
                         if let Some(value) =
-                            seek_bar(ui, volume, slider_width, &self.theme, true, "Volumen")
+                            seek_bar(ui, volume, slider_width, &self.theme, true, crate::i18n::tr("Volumen"))
                         {
                             actions.push(Action::SetVolume(value));
                         }
@@ -2402,11 +2405,8 @@ impl App {
                             },
                             loop_active,
                         )
-                        .a11y(format!("Repetir: {}", loop_mode.label()))
-                        .on_hover_text(format!(
-                            "Repetir: {} · clic para cambiar",
-                            loop_mode.label()
-                        ))
+                        .a11y(crate::i18n::trf("Repetir: {}", &[crate::i18n::Arg::Pos(&(loop_mode.label()))]))
+                        .on_hover_text(crate::i18n::trf("Repetir: {} · clic para cambiar", &[crate::i18n::Arg::Pos(&(loop_mode.label()))]))
                         .clicked()
                         {
                             actions.push(Action::CycleLoop);
@@ -2424,11 +2424,11 @@ impl App {
                             shuffle,
                         )
                         .a11y(if shuffle {
-                            "Desactivar el aleatorio"
+                            crate::i18n::tr("Desactivar el aleatorio")
                         } else {
-                            "Activar el aleatorio"
+                            crate::i18n::tr("Activar el aleatorio")
                         })
-                        .on_hover_text("Aleatorio")
+                        .on_hover_text(crate::i18n::tr("Aleatorio"))
                         .clicked()
                         {
                             actions.push(Action::ToggleShuffle);
@@ -2447,11 +2447,8 @@ impl App {
                         };
                         ui.menu_button(egui::RichText::new("⋯").color(menu_color), |ui| {
                             let timer_label = match sleep_left {
-                                Some(left) => format!(
-                                    "Temporizador: quedan {} · clic para cambiar",
-                                    fmt_time(left.as_secs_f64())
-                                ),
-                                None => String::from("Temporizador de apagado"),
+                                Some(left) => crate::i18n::trf("Temporizador: quedan {} · clic para cambiar", &[crate::i18n::Arg::Pos(&(fmt_time(left.as_secs_f64())))]),
+                                None => String::from(crate::i18n::tr("Temporizador de apagado")),
                             };
                             if appearance_chip(ui, &timer_label, false, self.theme.accent, &self.theme)
                                 .clicked()
@@ -2461,7 +2458,7 @@ impl App {
                             }
                             if appearance_chip(
                                 ui,
-                                "Ecualizador y fundido cruzado",
+                                crate::i18n::tr("Ecualizador y fundido cruzado"),
                                 false,
                                 self.theme.accent,
                                 &self.theme,
@@ -2523,7 +2520,7 @@ impl App {
             .as_ref()
             .map(|e| e.title.clone())
             .filter(|t| !t.trim().is_empty())
-            .unwrap_or_else(|| String::from("Sin reproducción"));
+            .unwrap_or_else(|| String::from(crate::i18n::tr("Sin reproducción")));
         let artist = entry
             .as_ref()
             .map(|e| e.artist.trim().to_string())
@@ -2560,24 +2557,24 @@ impl App {
 
                 // Arriba: volver, rótulo y, a la derecha, favorito y cola.
                 ui.horizontal(|ui| {
-                    if appearance_chip(ui, "← Volver", false, accent, &np_theme)
-                        .on_hover_text("Cerrar la vista (Esc)")
+                    if appearance_chip(ui, crate::i18n::tr("← Volver"), false, accent, &np_theme)
+                        .on_hover_text(crate::i18n::tr("Cerrar la vista (Esc)"))
                         .clicked()
                     {
                         actions.push(Action::ToggleNowPlaying);
                     }
                     ui.add_space(8.0);
-                    ui.label(RichText::new("AHORA SUENA").size(9.5).color(faint));
+                    ui.label(RichText::new(crate::i18n::tr("AHORA SUENA")).size(9.5).color(faint));
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         if let Some(index) = self.current_library_index() {
                             let is_fav = self.favorites.contains(&self.st.library[index].path);
                             let label = if is_fav {
-                                "♥ Favorito"
+                                crate::i18n::tr("♥ Favorito")
                             } else {
-                                "♡ Favorito"
+                                crate::i18n::tr("♡ Favorito")
                             };
                             if appearance_chip(ui, label, is_fav, accent, &np_theme)
-                                .on_hover_text("Marcar o quitar de favoritos")
+                                .on_hover_text(crate::i18n::tr("Marcar o quitar de favoritos"))
                                 .clicked()
                             {
                                 actions.push(Action::ToggleFavorite(index));
@@ -2585,9 +2582,9 @@ impl App {
                             ui.add_space(4.0);
                         }
                         let queue_label = if self.settings.now_queue {
-                            "Ocultar cola"
+                            crate::i18n::tr("Ocultar cola")
                         } else {
-                            "Cola"
+                            crate::i18n::tr("Cola")
                         };
                         if appearance_chip(
                             ui,
@@ -2596,7 +2593,7 @@ impl App {
                             accent,
                             &np_theme,
                         )
-                        .on_hover_text("Mostrar u ocultar la cola (se guarda en los ajustes)")
+                        .on_hover_text(crate::i18n::tr("Mostrar u ocultar la cola (se guarda en los ajustes)"))
                         .clicked()
                         {
                             actions.push(Action::ToggleNowQueue);
@@ -2741,13 +2738,13 @@ impl App {
             .inner_margin(egui::Margin::same(12))
             .show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
-                ui.label(RichText::new("A CONTINUACIÓN").size(9.5).color(faint));
+                ui.label(RichText::new(crate::i18n::tr("A CONTINUACIÓN")).size(9.5).color(faint));
                 let start = self.st.queue_position + 1;
                 let upcoming: Vec<usize> = (start..self.st.queue.len()).collect();
                 if upcoming.is_empty() {
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("No hay más pistas en la cola.")
+                        RichText::new(crate::i18n::tr("No hay más pistas en la cola."))
                             .size(11.0)
                             .color(faint),
                     );
@@ -2808,7 +2805,7 @@ impl App {
                                 text,
                             );
                             let artist = if entry.artist.trim().is_empty() {
-                                "Desconocido"
+                                crate::i18n::tr("Desconocido")
                             } else {
                                 entry.artist.trim()
                             };
@@ -2830,26 +2827,26 @@ impl App {
     /// Tema, acento y densidad. Lo comparten la ventana de apariencia del
     /// escritorio y la pantalla de ajustes del móvil.
     fn ui_appearance_controls(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
-        appearance_label(ui, "TEMA", &self.theme);
+        appearance_label(ui, crate::i18n::tr("TEMA"), &self.theme);
         theme_chips(ui, &self.theme, self.settings.kind, actions);
 
         ui.add_space(10.0);
-        appearance_label(ui, "COLOR DE ACENTO", &self.theme);
+        appearance_label(ui, crate::i18n::tr("COLOR DE ACENTO"), &self.theme);
         accent_swatches(ui, &self.theme, self.settings.accent, actions);
 
         ui.add_space(10.0);
-        appearance_label(ui, "DENSIDAD", &self.theme);
+        appearance_label(ui, crate::i18n::tr("DENSIDAD"), &self.theme);
         density_chips(ui, &self.theme, self.settings.density, actions);
 
         ui.add_space(10.0);
-        appearance_label(ui, "ESCALA DE INTERFAZ", &self.theme);
+        appearance_label(ui, crate::i18n::tr("ESCALA DE INTERFAZ"), &self.theme);
         let mut scale = (self.settings.scale * 100.0).round() as i32;
         if ui
             .add(
                 egui::Slider::new(&mut scale, 90..=150)
                     .step_by(5.0)
                     .suffix(" %")
-                    .text("Texto y controles"),
+                    .text(crate::i18n::tr("Texto y controles")),
             )
             .changed()
         {
@@ -2857,17 +2854,31 @@ impl App {
         }
 
         ui.add_space(10.0);
-        appearance_label(ui, "MOVIMIENTO", &self.theme);
+        appearance_label(ui, "IDIOMA / LANGUAGE", &self.theme);
+        let current_lang = if crate::i18n::english() { crate::Lang::En } else { crate::Lang::Es };
+        ui.horizontal(|ui| {
+            for lang in [crate::Lang::Es, crate::Lang::En] {
+                if appearance_chip(ui, lang.label(), current_lang == lang, self.theme.accent, &self.theme)
+                    .clicked()
+                    && current_lang != lang
+                {
+                    actions.push(Action::SetLang(lang));
+                }
+            }
+        });
+
+        ui.add_space(10.0);
+        appearance_label(ui, crate::i18n::tr("MOVIMIENTO"), &self.theme);
         let mut reduce = self.settings.reduce_motion;
         if ui
-            .checkbox(&mut reduce, "Reducir las animaciones")
+            .checkbox(&mut reduce, crate::i18n::tr("Reducir las animaciones"))
             .changed()
         {
             actions.push(Action::SetReduceMotion(reduce));
         }
 
         ui.add_space(10.0);
-        if appearance_chip(ui, "Atajos de teclado (F1)", false, self.theme.accent, &self.theme)
+        if appearance_chip(ui, crate::i18n::tr("Atajos de teclado (F1)"), false, self.theme.accent, &self.theme)
             .clicked()
         {
             self.shortcuts_window = true;
@@ -3073,7 +3084,7 @@ impl App {
                             }
                             if hero_pill(
                                 ui,
-                                "Reproducir",
+                                crate::i18n::tr("Reproducir"),
                                 Icon::Play,
                                 self.theme.accent,
                                 self.theme.background,
@@ -3081,7 +3092,7 @@ impl App {
                                 enabled,
                                 PILL_ICON,
                             )
-                            .on_hover_text("Reproducir")
+                            .on_hover_text(crate::i18n::tr("Reproducir"))
                             .clicked()
                             {
                                 actions.push(primary());
@@ -3090,7 +3101,7 @@ impl App {
                             // (rosa junto a violeta) parecía otro producto.
                             if hero_pill(
                                 ui,
-                                "Aleatorio",
+                                crate::i18n::tr("Aleatorio"),
                                 Icon::Shuffle,
                                 self.theme.text,
                                 self.theme.background,
@@ -3098,7 +3109,7 @@ impl App {
                                 enabled,
                                 PILL_ICON,
                             )
-                            .on_hover_text("Reproducir en aleatorio")
+                            .on_hover_text(crate::i18n::tr("Reproducir en aleatorio"))
                             .clicked()
                             {
                                 if !self.shuffle {
@@ -3181,19 +3192,23 @@ impl App {
             .map(|entry| path_seed(&entry.path))
             .unwrap_or(7);
         let subtitle = if total == 0 {
-            String::from("Tu música recién agregada y lo que más suena")
+            String::from(crate::i18n::tr("Tu música recién agregada y lo que más suena"))
         } else {
             format!(
                 "{} · {} · {}",
-                plural(total, "canción", "canciones"),
-                plural(artists.len(), "artista", "artistas"),
-                plural(plays_total as usize, "reproducción", "reproducciones")
+                plural(total, crate::i18n::tr("canción"), crate::i18n::tr("canciones")),
+                plural(artists.len(), crate::i18n::tr("artista"), crate::i18n::tr("artistas")),
+                plural(
+                    plays_total as usize,
+                    crate::i18n::tr("reproducción"),
+                    crate::i18n::tr("reproducciones"),
+                )
             )
         };
         self.hero(
             ui,
-            "INICIO",
-            "Inicio",
+            crate::i18n::tr("INICIO"),
+            crate::i18n::tr("Inicio"),
             &subtitle,
             cover,
             seed,
@@ -3206,12 +3221,12 @@ impl App {
             ui.add_space(18.0);
             ui.vertical_centered(|ui| {
                 ui.label(
-                    RichText::new("Todavía no hay canciones guardadas.")
+                    RichText::new(crate::i18n::tr("Todavía no hay canciones guardadas."))
                         .size(12.5)
                         .color(self.theme.text_secondary),
                 );
                 ui.add_space(10.0);
-                if accent_button(ui, "Escanear carpetas", &self.theme).clicked() {
+                if accent_button(ui, crate::i18n::tr("Escanear carpetas"), &self.theme).clicked() {
                     actions.push(Action::ScanDefault);
                 }
             });
@@ -3221,11 +3236,11 @@ impl App {
         // Botón Sorpresa: redescubre una pista no escuchada.
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if accent_button(ui, "🎲 Sorpresa", &self.theme).clicked() && total > 0 {
+            if accent_button(ui, crate::i18n::tr("🎲 Sorpresa"), &self.theme).clicked() && total > 0 {
                 actions.push(Action::Surprise);
             }
             ui.add_space(6.0);
-            if accent_button(ui, "🌅 Mix del día", &self.theme).clicked() && total > 0 {
+            if accent_button(ui, crate::i18n::tr("🌅 Mix del día"), &self.theme).clicked() && total > 0 {
                 actions.push(Action::DailyMix);
             }
         });
@@ -3235,7 +3250,7 @@ impl App {
             .inner_margin(egui::Margin::symmetric(10, 5))
             .show(ui, |ui| {
                 ui.label(
-                    RichText::new("Redescubre una canción que no has escuchado")
+                    RichText::new(crate::i18n::tr("Redescubre una canción que no has escuchado"))
                         .size(10.0)
                         .color(self.theme.text_secondary),
                 );
@@ -3251,13 +3266,13 @@ impl App {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("TU INICIO")
+                        RichText::new(crate::i18n::tr("TU INICIO"))
                             .size(9.0)
                             .strong()
                             .color(self.theme.text),
                     );
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        let label = if self.home_customize { "Cerrar" } else { "Personalizar" };
+                        let label = if self.home_customize { crate::i18n::tr("Cerrar") } else { crate::i18n::tr("Personalizar") };
                         if appearance_chip(
                             ui,
                             label,
@@ -3348,9 +3363,9 @@ impl App {
             .inner_margin(egui::Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Personalizar Inicio").size(11.0).strong());
+                    ui.label(RichText::new(crate::i18n::tr("Personalizar Inicio")).size(11.0).strong());
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                        if appearance_chip(ui, "Restablecer", false, theme.accent, &theme).clicked()
+                        if appearance_chip(ui, crate::i18n::tr("Restablecer"), false, theme.accent, &theme).clicked()
                         {
                             reset = true;
                         }
@@ -3366,7 +3381,7 @@ impl App {
                             theme.text_secondary,
                             false,
                         )
-                        .a11y("Subir la tarjeta")
+                        .a11y(crate::i18n::tr("Subir la tarjeta"))
                         .clicked()
                             && index > 0
                         {
@@ -3379,7 +3394,7 @@ impl App {
                             theme.text_secondary,
                             false,
                         )
-                        .a11y("Bajar la tarjeta")
+                        .a11y(crate::i18n::tr("Bajar la tarjeta"))
                         .clicked()
                             && index + 1 < list.len()
                         {
@@ -3402,7 +3417,7 @@ impl App {
                         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                             if appearance_chip(
                                 ui,
-                                if *wide { "Completo" } else { "Medio" },
+                                if *wide { crate::i18n::tr("Completo") } else { crate::i18n::tr("Medio") },
                                 *wide,
                                 theme.accent,
                                 &theme,
@@ -3414,7 +3429,7 @@ impl App {
                             ui.add_space(6.0);
                             if appearance_chip(
                                 ui,
-                                if *visible { "Visible" } else { "Oculto" },
+                                if *visible { crate::i18n::tr("Visible") } else { crate::i18n::tr("Oculto") },
                                 *visible,
                                 theme.accent.gamma_multiply(0.55),
                                 &theme,
@@ -3508,13 +3523,13 @@ impl App {
                         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                             let link = ui.add(
                                 egui::Label::new(
-                                    RichText::new("Ver todo")
+                                    RichText::new(crate::i18n::tr("Ver todo"))
                                         .size(9.0)
                                         .color(self.theme.text_secondary),
                                 )
                                 .sense(Sense::click()),
                             );
-                            let link = link.a11y(format!("Ver todo: {}", widget.title()));
+                            let link = link.a11y(crate::i18n::trf("Ver todo: {}", &[crate::i18n::Arg::Pos(&(widget.title()))]));
                             if link
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .clicked()
@@ -3591,7 +3606,7 @@ impl App {
                                     ui.add_space(2.0);
                                     ui.label(
                                         RichText::new(if artist.is_empty() {
-                                            "Desconocido"
+                                            crate::i18n::tr("Desconocido")
                                         } else {
                                             &artist
                                         })
@@ -3622,10 +3637,7 @@ impl App {
                                     );
                                     ui.add_space(5.0);
                                     let detail = match history_stamp {
-                                        Some(stamp) => format!(
-                                            "{} · última escucha",
-                                            ago_label(stamp)
-                                        ),
+                                        Some(stamp) => crate::i18n::trf("{} · última escucha", &[crate::i18n::Arg::Pos(&(ago_label(stamp)))]),
                                         None => format!(
                                             "{} / {}",
                                             fmt_time(elapsed),
@@ -3649,9 +3661,9 @@ impl App {
                                         self.theme.background,
                                     )
                                     .a11y(if self.st.playing {
-                                        "Pausa"
+                                        crate::i18n::tr("Pausa")
                                     } else {
-                                        "Reproducir"
+                                        crate::i18n::tr("Reproducir")
                                     })
                                     .clicked()
                                     {
@@ -3672,20 +3684,20 @@ impl App {
                             if let Some(next) = self.st.entry_at(self.st.queue_position + 1) {
                             let next_title = next.title.clone();
                             let next_artist = if next.artist.is_empty() {
-                                String::from("Desconocido")
+                                String::from(crate::i18n::tr("Desconocido"))
                             } else {
                                 next.artist.clone()
                             };
                             ui.add_space(16.0);
                             ui.label(
-                                RichText::new("A CONTINUACIÓN")
+                                RichText::new(crate::i18n::tr("A CONTINUACIÓN"))
                                     .size(8.0)
                                     .strong()
                                     .color(secondary),
                             );
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new(format!("{next_title} · {next_artist}"))
+                                RichText::new(crate::i18n::trf("{next_title} · {next_artist}", &[crate::i18n::Arg::Named("next_title", &(next_title)), crate::i18n::Arg::Named("next_artist", &(next_artist))]))
                                     .size(9.5)
                                     .color(self.theme.text),
                             );
@@ -3694,14 +3706,14 @@ impl App {
                     }
                     None => {
                         ui.label(
-                            RichText::new("Todavía no hay nada sonando.")
+                            RichText::new(crate::i18n::tr("Todavía no hay nada sonando."))
                                 .size(9.5)
                                 .color(secondary),
                         );
                         ui.add_space(10.0);
                         if appearance_chip(
                             ui,
-                            "Reproducir biblioteca",
+                            crate::i18n::tr("Reproducir biblioteca"),
                             false,
                             self.theme.accent,
                             &self.theme,
@@ -3722,7 +3734,7 @@ impl App {
                     .collect();
                 if rows.is_empty() {
                     ui.label(
-                        RichText::new("Añade música y aparecerá aquí.")
+                        RichText::new(crate::i18n::tr("Añade música y aparecerá aquí."))
                             .size(9.5)
                             .color(secondary),
                     );
@@ -3752,7 +3764,7 @@ impl App {
                 ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
                 if ranked.is_empty() {
                     ui.label(
-                        RichText::new("Reproduce alguna canción y aquí saldrán tus favoritas.")
+                        RichText::new(crate::i18n::tr("Reproduce alguna canción y aquí saldrán tus favoritas."))
                             .size(9.5)
                             .color(secondary),
                     );
@@ -3767,7 +3779,7 @@ impl App {
             HomeWidget::Playlists => {
                 if self.playlists.is_empty() {
                     ui.label(
-                        RichText::new("Crea una playlist desde el panel lateral.")
+                        RichText::new(crate::i18n::tr("Crea una playlist desde el panel lateral."))
                             .size(9.5)
                             .color(secondary),
                     );
@@ -3778,7 +3790,7 @@ impl App {
                             &self.theme,
                             Icon::Playlist,
                             &playlist.name,
-                            &plural(playlist.paths.len(), "pista", "pistas"),
+                            &plural(playlist.paths.len(), crate::i18n::tr("pista"), crate::i18n::tr("pistas")),
                             Action::OpenPlaylist(index),
                             actions,
                         );
@@ -3790,7 +3802,7 @@ impl App {
                     self.album_groups().into_iter().take(4).collect();
                 if groups.is_empty() {
                     ui.label(
-                        RichText::new("Los álbumes de tu biblioteca aparecerán aquí.")
+                        RichText::new(crate::i18n::tr("Los álbumes de tu biblioteca aparecerán aquí."))
                             .size(9.5)
                             .color(secondary),
                     );
@@ -3826,7 +3838,7 @@ impl App {
                     self.artist_groups().into_iter().take(4).collect();
                 if groups.is_empty() {
                     ui.label(
-                        RichText::new("Los artistas de tu biblioteca aparecerán aquí.")
+                        RichText::new(crate::i18n::tr("Los artistas de tu biblioteca aparecerán aquí."))
                             .size(9.5)
                             .color(secondary),
                     );
@@ -3837,11 +3849,7 @@ impl App {
                             &self.theme,
                             Icon::Person,
                             name,
-                            &format!(
-                                "{} canción{}",
-                                indices.len(),
-                                if indices.len() == 1 { "" } else { "es" }
-                            ),
+                            &crate::i18n::trf("{} canción{}", &[crate::i18n::Arg::Pos(&(indices.len())), crate::i18n::Arg::Pos(&(if indices.len() == 1 { "" } else { "es" }))]),
                             Action::SetView(View::Artist(name.clone())),
                             actions,
                         );
@@ -3868,22 +3876,28 @@ impl App {
                 let shown = |value: u64| format!("{}", (value as f32 * factor).round() as u64);
                 let width = ui.available_width() / 2.0;
                 ui.horizontal(|ui| {
-                    stat_block(ui, &self.theme, &shown(tracks), "canciones", width);
+                    stat_block(ui, &self.theme, &shown(tracks), crate::i18n::tr("canciones"), width);
                     stat_block(
                         ui,
                         &self.theme,
                         &shown(names.len() as u64),
-                        "artistas",
+                        crate::i18n::tr("artistas"),
                         width,
                     );
                 });
                 ui.horizontal(|ui| {
-                    stat_block(ui, &self.theme, &shown(plays), "reproducciones", width);
+                    stat_block(
+                        ui,
+                        &self.theme,
+                        &shown(plays),
+                        crate::i18n::tr("reproducciones"),
+                        width,
+                    );
                     stat_block(
                         ui,
                         &self.theme,
                         &fmt_listen((listened as f32 * factor) as u64),
-                        "tiempo escuchado",
+                        crate::i18n::tr("tiempo escuchado"),
                         width,
                     );
                 });
@@ -3891,7 +3905,7 @@ impl App {
             HomeWidget::Queue => {
                 if self.st.queue.is_empty() {
                     ui.label(
-                        RichText::new("La cola está vacía.")
+                        RichText::new(crate::i18n::tr("La cola está vacía."))
                             .size(9.5)
                             .color(secondary),
                     );
@@ -3907,7 +3921,7 @@ impl App {
                             Some(MiniTrack {
                                 title: entry.title.clone(),
                                 artist: if entry.artist.is_empty() {
-                                    String::from("Desconocido")
+                                    String::from(crate::i18n::tr("Desconocido"))
                                 } else {
                                     entry.artist.clone()
                                 },
@@ -3929,14 +3943,14 @@ impl App {
             }
             HomeWidget::Search if super::yt::AVAILABLE => {
                 ui.label(
-                    RichText::new("Busca en YouTube Music sin salir de Inicio.")
+                    RichText::new(crate::i18n::tr("Busca en YouTube Music sin salir de Inicio."))
                         .size(9.0)
                         .color(secondary),
                 );
                 ui.add_space(6.0);
                 let edit = ui.add(
                     egui::TextEdit::singleline(&mut self.home_search)
-                        .hint_text("Canción, artista o enlace")
+                        .hint_text(crate::i18n::tr("Canción, artista o enlace"))
                         .desired_width(f32::INFINITY)
                         .font(FontId::proportional(10.5)),
                 );
@@ -3944,7 +3958,7 @@ impl App {
                 ui.add_space(8.0);
                 let clicked = appearance_chip(
                     ui,
-                    "Buscar en YouTube",
+                    crate::i18n::tr("Buscar en YouTube"),
                     false,
                     self.theme.accent,
                     &self.theme,
@@ -3967,7 +3981,7 @@ impl App {
         Some(MiniTrack {
             title: entry.title.clone(),
             artist: if entry.artist.is_empty() {
-                String::from("Desconocido")
+                String::from(crate::i18n::tr("Desconocido"))
             } else {
                 entry.artist.clone()
             },
@@ -4017,14 +4031,14 @@ impl App {
         let cover = rows.first().and_then(|row| row.thumb);
         let seed = rows.first().map(|row| row.seed).unwrap_or(3);
         let subtitle = if total == 0 {
-            String::from("Aún no has reproducido nada")
+            String::from(crate::i18n::tr("Aún no has reproducido nada"))
         } else {
-            format!("{} · últimas escuchas", plural(total, "pista", "pistas"))
+            crate::i18n::trf("{} · últimas escuchas", &[crate::i18n::Arg::Pos(&(plural(total, crate::i18n::tr("pista"), crate::i18n::tr("pistas"))))])
         };
         self.hero(
             ui,
-            "HISTORIAL",
-            "Historial",
+            crate::i18n::tr("HISTORIAL"),
+            crate::i18n::tr("Historial"),
             &subtitle,
             cover,
             seed,
@@ -4035,7 +4049,7 @@ impl App {
 
         if rows.is_empty() {
             ui.label(
-                RichText::new("Reproduce una canción y aquí quedará su última escucha.")
+                RichText::new(crate::i18n::tr("Reproduce una canción y aquí quedará su última escucha."))
                     .size(11.0)
                     .color(self.theme.text_secondary),
             );
@@ -4067,20 +4081,20 @@ impl App {
 
         let subtitle = format!(
             "{} · {}",
-            plural(self.st.library.len(), "canción", "canciones"),
+            plural(self.st.library.len(), crate::i18n::tr("canción"), crate::i18n::tr("canciones")),
             fmt_time(total)
         );
         let title = if self.filter.trim().is_empty() {
-            "Mi música"
+            crate::i18n::tr("Mi música")
         } else {
-            "Resultados"
+            crate::i18n::tr("Resultados")
         };
 
         let enabled = first.is_some();
         let first_index = first.unwrap_or(0);
         self.hero(
             ui,
-            "BIBLIOTECA",
+            crate::i18n::tr("BIBLIOTECA"),
             title,
             &subtitle,
             cover,
@@ -4094,12 +4108,12 @@ impl App {
             ui.add_space(20.0);
             ui.vertical_centered(|ui| {
                 ui.label(
-                    RichText::new("Todavía no hay canciones guardadas.")
+                    RichText::new(crate::i18n::tr("Todavía no hay canciones guardadas."))
                         .size(13.0)
                         .color(self.theme.text_secondary),
                 );
                 ui.add_space(10.0);
-                if accent_button(ui, "Escanear carpetas", &self.theme).clicked() {
+                if accent_button(ui, crate::i18n::tr("Escanear carpetas"), &self.theme).clicked() {
                     actions.push(Action::ScanDefault);
                 }
             });
@@ -4108,7 +4122,7 @@ impl App {
 
         if rows.is_empty() {
             ui.label(
-                RichText::new("Ninguna canción coincide con la búsqueda.")
+                RichText::new(crate::i18n::tr("Ninguna canción coincide con la búsqueda."))
                     .size(12.0)
                     .color(self.theme.text_secondary),
             );
@@ -4127,7 +4141,7 @@ impl App {
                             .size(10.0)
                             .color(self.theme.text_secondary),
                     );
-                    for (mode, label) in [(0u8, "Título"), (1, "Artista"), (2, "Álbum"), (3, "Duración")] {
+                    for (mode, label) in [(0u8, crate::i18n::tr("Título")), (1, crate::i18n::tr("Artista")), (2, crate::i18n::tr("Álbum")), (3, crate::i18n::tr("Duración"))] {
                         let selected = self.sort_mode == mode;
                         if appearance_chip(ui, label, selected, self.theme.accent, &self.theme)
                             .clicked()
@@ -4160,7 +4174,7 @@ impl App {
                     rows.push(TrackRow {
                         title: entry.title.clone(),
                         artist: if entry.artist.is_empty() {
-                            String::from("Desconocido")
+                            String::from(crate::i18n::tr("Desconocido"))
                         } else {
                             entry.artist.clone()
                         },
@@ -4184,14 +4198,14 @@ impl App {
         let cover = rows.first().and_then(|row| row.thumb);
         let subtitle = format!(
             "{} · {}",
-            plural(rows.len(), "pista", "pistas"),
+            plural(rows.len(), crate::i18n::tr("pista"), crate::i18n::tr("pistas")),
             fmt_time(total)
         );
         let enabled = !rows.is_empty();
         if ui
             .horizontal(|ui| {
                 let mut clicked = false;
-                if danger_chip(ui, "Eliminar playlist").clicked() {
+                if danger_chip(ui, crate::i18n::tr("Eliminar playlist")).clicked() {
                     clicked = true;
                 }
                 clicked
@@ -4199,11 +4213,8 @@ impl App {
             .inner
         {
             self.confirm = Some(Confirm {
-                title: String::from("Eliminar playlist"),
-                body: format!(
-                    "Se eliminará la playlist «{}». Las canciones siguen en tu biblioteca y en el disco.",
-                    playlist.name
-                ),
+                title: String::from(crate::i18n::tr("Eliminar playlist")),
+                body: crate::i18n::trf("Se eliminará la playlist «{}». Las canciones siguen en tu biblioteca y en el disco.", &[crate::i18n::Arg::Pos(&(playlist.name))]),
                 action: Action::DeletePlaylist(index),
             });
         }
@@ -4222,9 +4233,9 @@ impl App {
 
         if rows.is_empty() {
             let text = if self.filter.trim().is_empty() {
-                "Esta playlist está vacía. Añade canciones desde la Biblioteca con el botón + de cada fila."
+                crate::i18n::tr("Esta playlist está vacía. Añade canciones desde la Biblioteca con el botón + de cada fila.")
             } else {
-                "Ninguna pista coincide con la búsqueda."
+                crate::i18n::tr("Ninguna pista coincide con la búsqueda.")
             };
             ui.label(
                 RichText::new(text)
@@ -4244,14 +4255,14 @@ impl App {
         let cover = self.st.cover.as_ref().map(|texture| texture.id());
         let subtitle = format!(
             "{} · {}",
-            plural(rows.len(), "pista", "pistas"),
+            plural(rows.len(), crate::i18n::tr("pista"), crate::i18n::tr("pistas")),
             fmt_time(total)
         );
         let enabled = !rows.is_empty();
         self.hero_compact(
             ui,
-            "COLA DE REPRODUCCIÓN",
-            "Lo que sigue",
+            crate::i18n::tr("COLA DE REPRODUCCIÓN"),
+            crate::i18n::tr("Lo que sigue"),
             &subtitle,
             cover,
             rows.first().map(|row| row.seed).unwrap_or(5),
@@ -4262,9 +4273,9 @@ impl App {
 
         if rows.is_empty() {
             let text = if self.filter.trim().is_empty() {
-                "La cola está vacía."
+                crate::i18n::tr("La cola está vacía.")
             } else {
-                "Ninguna pista coincide con la búsqueda."
+                crate::i18n::tr("Ninguna pista coincide con la búsqueda.")
             };
             ui.label(
                 RichText::new(text)
@@ -4288,19 +4299,19 @@ impl App {
             .show(ui, |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.m3u_input)
-                        .hint_text("Ruta de la lista (.m3u)…")
+                        .hint_text(crate::i18n::tr("Ruta de la lista (.m3u)…"))
                         .desired_width(f32::INFINITY)
                         .frame(false),
                 );
             });
         ui.horizontal_wrapped(|ui| {
-            if appearance_chip(ui, "Guardar M3U", false, self.theme.accent, &self.theme).clicked() {
+            if appearance_chip(ui, crate::i18n::tr("Guardar M3U"), false, self.theme.accent, &self.theme).clicked() {
                 actions.push(Action::ExportM3u(self.m3u_input.clone()));
             }
-            if appearance_chip(ui, "Añadir M3U", false, self.theme.accent, &self.theme).clicked() {
+            if appearance_chip(ui, crate::i18n::tr("Añadir M3U"), false, self.theme.accent, &self.theme).clicked() {
                 actions.push(Action::ImportM3u(self.m3u_input.clone()));
             }
-            if danger_chip(ui, "Vaciar cola").clicked() {
+            if danger_chip(ui, crate::i18n::tr("Vaciar cola")).clicked() {
                 actions.push(Action::ClearQueue);
             }
         });
@@ -4314,14 +4325,14 @@ impl App {
                 .show(ui, |ui| {
                     ui.label(
                         RichText::new(
-                            "«Guardar M3U» exporta la cola; «Añadir M3U» suma a la cola las pistas de una lista (también vale .m3u8).",
+                            crate::i18n::tr("«Guardar M3U» exporta la cola; «Añadir M3U» suma a la cola las pistas de una lista (también vale .m3u8)."),
                         )
                         .size(10.0)
                         .color(self.theme.text_secondary),
                     );
                     ui.label(
                         RichText::new(
-                            "En cada fila, el primer botón fija la pista como siguiente, ↑ ↓ la mueven y ✕ la quita. También puedes arrastrarlas.",
+                            crate::i18n::tr("En cada fila, el primer botón fija la pista como siguiente, ↑ ↓ la mueven y ✕ la quita. También puedes arrastrarlas."),
                         )
                         .size(10.0)
                         .color(self.theme.text_secondary),
@@ -4345,7 +4356,7 @@ impl App {
                 rows.push(TrackRow {
                     title: entry.title.clone(),
                     artist: if entry.artist.is_empty() {
-                        String::from("Desconocido")
+                        String::from(crate::i18n::tr("Desconocido"))
                     } else {
                         entry.artist.clone()
                     },
@@ -4369,14 +4380,14 @@ impl App {
 
     fn ui_youtube(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let subtitle = if self.yt_ok {
-            "Busca o pega un enlace para descargar canciones"
+            crate::i18n::tr("Busca o pega un enlace para descargar canciones")
         } else {
-            "yt-dlp no está instalado: no se puede buscar"
+            crate::i18n::tr("yt-dlp no está instalado: no se puede buscar")
         };
         self.hero(
             ui,
-            "YOUTUBE MUSIC",
-            "Buscar y descargar",
+            crate::i18n::tr("YOUTUBE MUSIC"),
+            crate::i18n::tr("Buscar y descargar"),
             subtitle,
             None,
             23,
@@ -4393,19 +4404,19 @@ impl App {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let source = if self.yt_managed {
-                        "copia de APOLO"
+                        crate::i18n::tr("copia de APOLO")
                     } else {
-                        "sistema"
+                        crate::i18n::tr("sistema")
                     };
                     let text = if self.yt_updating {
-                        String::from("Actualizando yt-dlp…")
+                        String::from(crate::i18n::tr("Actualizando yt-dlp…"))
                     } else if self.yt_ok {
                         match &self.yt_version {
-                            Some(version) => format!("yt-dlp {version} · {source}"),
-                            None => String::from("yt-dlp disponible"),
+                            Some(version) => crate::i18n::trf("yt-dlp {version} · {source}", &[crate::i18n::Arg::Named("version", &(version)), crate::i18n::Arg::Named("source", &(source))]),
+                            None => String::from(crate::i18n::tr("yt-dlp disponible")),
                         }
                     } else {
-                        String::from("yt-dlp no está instalado")
+                        String::from(crate::i18n::tr("yt-dlp no está instalado"))
                     };
                     ui.label(
                         RichText::new(text)
@@ -4413,15 +4424,15 @@ impl App {
                             .color(self.theme.text_secondary),
                     );
                     let label = if self.yt_ok && self.yt_managed {
-                        "Actualizar"
+                        crate::i18n::tr("Actualizar")
                     } else {
-                        "Descargar yt-dlp"
+                        crate::i18n::tr("Descargar yt-dlp")
                     };
                     if !self.yt_updating
                         && ui
                             .small_button(label)
                             .on_hover_text(
-                                "APOLO puede usar y actualizar su propia copia en la caché, sin sudo.",
+                                crate::i18n::tr("APOLO puede usar y actualizar su propia copia en la caché, sin sudo."),
                             )
                             .clicked()
                     {
@@ -4432,10 +4443,9 @@ impl App {
 
         if !self.yt_ok {
             ui.label(
-                RichText::new(
-                    "Sin yt-dlp no se puede buscar ni descargar. «Descargar yt-dlp» trae una copia \
-                     propia sin sudo; también vale el yt-dlp del PATH.",
-                )
+                RichText::new(crate::i18n::tr(
+                    "Sin yt-dlp no se puede buscar ni descargar. «Descargar yt-dlp» trae una copia propia sin sudo; también vale el yt-dlp del PATH.",
+                ))
                 .size(12.0)
                 .color(self.theme.text_secondary),
             );
@@ -4458,7 +4468,7 @@ impl App {
                         paint_icon(ui.painter(), rect, Icon::Search, self.theme.text_secondary);
                         let response = ui.add(
                             egui::TextEdit::singleline(&mut self.search_input)
-                                .hint_text("Canción o artista…")
+                                .hint_text(crate::i18n::tr("Canción o artista…"))
                                 .desired_width(width)
                                 .frame(false),
                         );
@@ -4470,7 +4480,7 @@ impl App {
                     });
                 });
             if !self.search_input.trim().is_empty()
-                && accent_button(ui, "Buscar", &self.theme).clicked()
+                && accent_button(ui, crate::i18n::tr("Buscar"), &self.theme).clicked()
             {
                 actions.push(Action::SearchYt);
             }
@@ -4493,13 +4503,13 @@ impl App {
                 .show(ui, |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.import_input)
-                            .hint_text("Enlace de playlist o álbum…")
+                            .hint_text(crate::i18n::tr("Enlace de playlist o álbum…"))
                             .desired_width(width)
                             .frame(false),
                     );
                 });
             let can_import = self.import_rx.is_none() && !self.import_input.trim().is_empty();
-            if can_import && accent_button(ui, "Importar", &self.theme).clicked() {
+            if can_import && accent_button(ui, crate::i18n::tr("Importar"), &self.theme).clicked() {
                 actions.push(Action::ImportYt);
             }
             if self.import_rx.is_some() {
@@ -4512,7 +4522,7 @@ impl App {
                     .size(10.5)
                     .color(self.theme.text_secondary),
                 );
-                if appearance_chip(ui, "Cancelar", false, self.theme.accent, &self.theme).clicked()
+                if appearance_chip(ui, crate::i18n::tr("Cancelar"), false, self.theme.accent, &self.theme).clicked()
                 {
                     actions.push(Action::CancelImport);
                 }
@@ -4526,13 +4536,13 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label(
-                    RichText::new(format!("Descargando «{}»…", current.title))
+                    RichText::new(crate::i18n::trf("Descargando «{}»…", &[crate::i18n::Arg::Pos(&(current.title))]))
                         .size(11.0)
                         .color(self.theme.accent),
                 );
                 if pending > 0 {
                     ui.label(
-                        RichText::new(format!("· {pending} en espera"))
+                        RichText::new(crate::i18n::trf("· {pending} en espera", &[crate::i18n::Arg::Named("pending", &(pending))]))
                             .size(10.5)
                             .color(self.theme.text_secondary),
                     );
@@ -4547,7 +4557,7 @@ impl App {
             }
             if pending > 4 {
                 ui.label(
-                    RichText::new(format!("• y {} más en espera", pending - 4))
+                    RichText::new(crate::i18n::trf("• y {} más en espera", &[crate::i18n::Arg::Pos(&(pending - 4))]))
                         .size(10.5)
                         .color(self.theme.text_secondary),
                 );
@@ -4563,7 +4573,7 @@ impl App {
                 .inner_margin(egui::Margin::symmetric(10, 7))
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new("Los resultados de búsqueda aparecerán aquí.")
+                        RichText::new(crate::i18n::tr("Los resultados de búsqueda aparecerán aquí."))
                             .size(11.5)
                             .color(self.theme.text_secondary),
                     );
@@ -4634,7 +4644,7 @@ impl App {
                 TrackRow {
                     title: entry.title.clone(),
                     artist: if entry.artist.is_empty() {
-                        String::from("Desconocido")
+                        String::from(crate::i18n::tr("Desconocido"))
                     } else {
                         entry.artist.clone()
                     },
@@ -4698,12 +4708,12 @@ impl App {
                 .show(ui, |ui| {
                     ui.vertical_centered(|ui| {
                         ui.label(
-                            RichText::new("Aún no hay favoritos.")
+                            RichText::new(crate::i18n::tr("Aún no hay favoritos."))
                                 .size(13.0)
                                 .color(self.theme.text),
                         );
                         ui.label(
-                            RichText::new("Marca una pista con la estrella para verla aquí.")
+                            RichText::new(crate::i18n::tr("Marca una pista con la estrella para verla aquí."))
                                 .size(11.0)
                                 .color(self.theme.text_secondary),
                         );
@@ -4722,7 +4732,7 @@ impl App {
         for (index, entry) in self.st.library.iter().enumerate() {
             let album = album_label(entry);
             let artist = if entry.artist.trim().is_empty() {
-                String::from("Desconocido")
+                String::from(crate::i18n::tr("Desconocido"))
             } else {
                 entry.artist.trim().to_string()
             };
@@ -4757,7 +4767,7 @@ impl App {
         let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
         for (index, entry) in self.st.library.iter().enumerate() {
             let artist = if entry.artist.trim().is_empty() {
-                String::from("Desconocido")
+                String::from(crate::i18n::tr("Desconocido"))
             } else {
                 entry.artist.trim().to_string()
             };
@@ -4784,7 +4794,7 @@ impl App {
         Some(TrackRow {
             title: entry.title.clone(),
             artist: if entry.artist.is_empty() {
-                String::from("Desconocido")
+                String::from(crate::i18n::tr("Desconocido"))
             } else {
                 entry.artist.clone()
             },
@@ -4857,10 +4867,7 @@ impl App {
                         Vec2::new(card_width, card_width + 40.0),
                         Sense::click(),
                     );
-                    let response = response.a11y(format!(
-                        "{} {name}, {subtitle}",
-                        if is_album { "Álbum" } else { "Artista" }
-                    ));
+                    let response = response.a11y(crate::i18n::trf("{} {name}, {subtitle}", &[crate::i18n::Arg::Pos(&(if is_album { crate::i18n::tr("Álbum") } else { crate::i18n::tr("Artista") })), crate::i18n::Arg::Named("name", &(name)), crate::i18n::Arg::Named("subtitle", &(subtitle))]));
                     focus_ring(ui, rect, &response, self.theme.accent, 12.0);
                     let hover = ui
                         .ctx()
@@ -4950,11 +4957,11 @@ impl App {
         let enabled = !self.st.library.is_empty();
         self.hero(
             ui,
-            "ÁLBUMES",
-            "Tus álbumes",
+            crate::i18n::tr("ÁLBUMES"),
+            crate::i18n::tr("Tus álbumes"),
             &format!(
                 "{} · {}",
-                plural(groups.len(), "álbum", "álbumes"),
+                plural(groups.len(), crate::i18n::tr("álbum"), crate::i18n::tr("álbumes")),
                 fmt_time(total_secs)
             ),
             cover,
@@ -4966,7 +4973,7 @@ impl App {
 
         if groups.is_empty() {
             ui.label(
-                RichText::new("Añade música para ver tus álbumes agrupados.")
+                RichText::new(crate::i18n::tr("Añade música para ver tus álbumes agrupados."))
                     .size(12.0)
                     .color(self.theme.text_secondary),
             );
@@ -4980,7 +4987,7 @@ impl App {
             .artist_groups()
             .into_iter()
             .map(|(name, indices)| {
-                let subtitle = plural(indices.len(), "canción", "canciones");
+                let subtitle = plural(indices.len(), crate::i18n::tr("canción"), crate::i18n::tr("canciones"));
                 (name, subtitle, indices)
             })
             .collect();
@@ -4990,9 +4997,13 @@ impl App {
         let enabled = !self.st.library.is_empty();
         self.hero(
             ui,
-            "ARTISTAS",
-            "Tus artistas",
-            &plural(groups.len(), "artista", "artistas"),
+            crate::i18n::tr("ARTISTAS"),
+            crate::i18n::tr("Tus artistas"),
+            &plural(
+                groups.len(),
+                crate::i18n::tr("artista"),
+                crate::i18n::tr("artistas"),
+            ),
             cover,
             seed,
             || Action::PlayCollection(all.clone()),
@@ -5002,7 +5013,7 @@ impl App {
 
         if groups.is_empty() {
             ui.label(
-                RichText::new("Añade música para ver tus artistas.")
+                RichText::new(crate::i18n::tr("Añade música para ver tus artistas."))
                     .size(12.0)
                     .color(self.theme.text_secondary),
             );
@@ -5016,7 +5027,7 @@ impl App {
         ui.horizontal(|ui| {
             if appearance_chip(
                 ui,
-                "‹ Volver a álbumes",
+                crate::i18n::tr("‹ Volver a álbumes"),
                 false,
                 self.theme.text,
                 &self.theme,
@@ -5025,16 +5036,14 @@ impl App {
             {
                 actions.push(Action::SetView(View::Albums));
             }
-            if danger_chip(ui, "Quitar álbum").clicked() {
+            if danger_chip(ui, crate::i18n::tr("Quitar álbum")).clicked() {
                 remove_album = true;
             }
         });
         if remove_album {
             self.confirm = Some(Confirm {
-                title: String::from("Quitar álbum"),
-                body: format!(
-                    "Se quitarán del catálogo todas las canciones de «{album}». Los archivos no se borran del disco."
-                ),
+                title: String::from(crate::i18n::tr("Quitar álbum")),
+                body: crate::i18n::trf("Se quitarán del catálogo todas las canciones de «{album}». Los archivos no se borran del disco.", &[crate::i18n::Arg::Named("album", &(album))]),
                 action: Action::RemoveAlbum(album.to_string()),
             });
         }
@@ -5064,13 +5073,9 @@ impl App {
         let enabled = !rows.is_empty();
         self.hero(
             ui,
-            "ÁLBUM",
+            crate::i18n::tr("ÁLBUM"),
             album,
-            &format!(
-                "{artist} · {} · {}",
-                plural(rows.len(), "pista", "pistas"),
-                fmt_time(total)
-            ),
+            &crate::i18n::trf("{artist} · {} · {}", &[crate::i18n::Arg::Pos(&(plural(rows.len(), crate::i18n::tr("pista"), crate::i18n::tr("pistas")))), crate::i18n::Arg::Pos(&(fmt_time(total))), crate::i18n::Arg::Named("artist", &(artist))]),
             cover,
             seed,
             || Action::PlayCollection(indices.clone()),
@@ -5080,9 +5085,9 @@ impl App {
 
         if rows.is_empty() {
             let text = if self.filter.trim().is_empty() {
-                "Este álbum no tiene pistas disponibles."
+                crate::i18n::tr("Este álbum no tiene pistas disponibles.")
             } else {
-                "Ninguna pista coincide con la búsqueda."
+                crate::i18n::tr("Ninguna pista coincide con la búsqueda.")
             };
             ui.label(
                 RichText::new(text)
@@ -5097,7 +5102,7 @@ impl App {
     fn ui_artist_detail(&mut self, ui: &mut egui::Ui, artist: &str, actions: &mut Vec<Action>) {
         if appearance_chip(
             ui,
-            "‹ Volver a artistas",
+            crate::i18n::tr("‹ Volver a artistas"),
             false,
             self.theme.text,
             &self.theme,
@@ -5116,7 +5121,7 @@ impl App {
             .filter(|(_, entry)| {
                 let value = entry.artist.trim();
                 if value.is_empty() {
-                    artist == "Desconocido"
+                    artist == crate::i18n::tr("Desconocido")
                 } else {
                     value == artist
                 }
@@ -5144,13 +5149,9 @@ impl App {
         let enabled = !rows.is_empty();
         self.hero(
             ui,
-            "ARTISTA",
+            crate::i18n::tr("ARTISTA"),
             artist,
-            &format!(
-                "{} · {albums} álbumes · {}",
-                plural(rows.len(), "canción", "canciones"),
-                fmt_time(total)
-            ),
+            &crate::i18n::trf("{} · {albums} álbumes · {}", &[crate::i18n::Arg::Pos(&(plural(rows.len(), crate::i18n::tr("canción"), crate::i18n::tr("canciones")))), crate::i18n::Arg::Pos(&(fmt_time(total))), crate::i18n::Arg::Named("albums", &(albums))]),
             cover,
             seed,
             || Action::PlayCollection(indices.clone()),
@@ -5160,9 +5161,9 @@ impl App {
 
         if rows.is_empty() {
             let text = if self.filter.trim().is_empty() {
-                "Este artista no tiene pistas disponibles."
+                crate::i18n::tr("Este artista no tiene pistas disponibles.")
             } else {
-                "Ninguna pista coincide con la búsqueda."
+                crate::i18n::tr("Ninguna pista coincide con la búsqueda.")
             };
             ui.label(
                 RichText::new(text)
@@ -5193,18 +5194,18 @@ impl App {
         let mut presets_changed = false;
         let mut changed = false;
 
-        egui::Window::new("Audio")
+        egui::Window::new(crate::i18n::tr("Audio"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .default_width(470.0)
             .show(ctx, |ui| {
                 ui.label(
-                    RichText::new("ECUALIZADOR")
+                    RichText::new(crate::i18n::tr("ECUALIZADOR"))
                         .size(9.0)
                         .color(self.theme.text_secondary),
                 );
-                if ui.checkbox(&mut settings.enabled, "Activar ecualizador").changed() {
+                if ui.checkbox(&mut settings.enabled, crate::i18n::tr("Activar ecualizador")).changed() {
                     changed = true;
                 }
                 ui.add_space(8.0);
@@ -5235,12 +5236,12 @@ impl App {
                     ui.add_space(12.0);
                     ui.vertical(|ui| {
                         ui.label(
-                            RichText::new("PREAJUSTES")
+                            RichText::new(crate::i18n::tr("PREAJUSTES"))
                                 .size(9.0)
                                 .color(self.theme.text_secondary),
                         );
                         for (name, values) in EQ_FIXED_PRESETS {
-                            if appearance_chip(ui, name, false, self.theme.accent, &self.theme)
+                            if appearance_chip(ui, crate::i18n::tr(name), false, self.theme.accent, &self.theme)
                                 .clicked()
                             {
                                 gains = values;
@@ -5250,7 +5251,7 @@ impl App {
                         if !presets.is_empty() {
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new("PROPIOS")
+                                RichText::new(crate::i18n::tr("PROPIOS"))
                                     .size(9.0)
                                     .color(self.theme.text_secondary),
                             );
@@ -5270,7 +5271,7 @@ impl App {
                                         changed = true;
                                     }
                                     if danger_chip(ui, "✕")
-                                        .on_hover_text("Borrar preajuste")
+                                        .on_hover_text(crate::i18n::tr("Borrar preajuste"))
                                         .clicked()
                                     {
                                         remove = Some(index);
@@ -5302,14 +5303,14 @@ impl App {
                         .show(ui, |ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.eq_preset_input)
-                                    .hint_text("Nombre del preajuste…")
+                                    .hint_text(crate::i18n::tr("Nombre del preajuste…"))
                                     .desired_width(field_width)
                                     .frame(false),
                             );
                         });
                     if appearance_chip(
                         ui,
-                        "Guardar preajuste",
+                        crate::i18n::tr("Guardar preajuste"),
                         false,
                         self.theme.accent,
                         &self.theme,
@@ -5321,7 +5322,7 @@ impl App {
                             presets_changed = true;
                         } else {
                             self.status =
-                                Some(String::from("Escribe un nombre para el preajuste."));
+                                Some(String::from(crate::i18n::tr("Escribe un nombre para el preajuste.")));
                         }
                     }
                 });
@@ -5329,7 +5330,7 @@ impl App {
                 ui.separator();
                 ui.add_space(2.0);
                 ui.label(
-                    RichText::new("FUNDIDO CRUZADO")
+                    RichText::new(crate::i18n::tr("FUNDIDO CRUZADO"))
                         .size(9.0)
                         .color(self.theme.text_secondary),
                 );
@@ -5338,7 +5339,7 @@ impl App {
                         egui::Slider::new(&mut crossfade, 0.0..=12.0)
                             .max_decimals(0)
                             .suffix(" s")
-                            .text("Entre pistas"),
+                            .text(crate::i18n::tr("Entre pistas")),
                     )
                     .changed()
                 {
@@ -5346,9 +5347,12 @@ impl App {
                 }
                 ui.label(
                     RichText::new(if crossfade < 0.5 {
-                        String::from("Desactivado")
+                        String::from(crate::i18n::tr("Desactivado"))
                     } else {
-                        format!("Se mezclan {crossfade:.0} s al final de cada pista.")
+                        crate::i18n::trf(
+                            "Se mezclan {} s al final de cada pista.",
+                            &[crate::i18n::Arg::Pos(&format!("{:.0}", crossfade))],
+                        )
                     })
                     .size(9.5)
                     .color(self.theme.text_secondary),
@@ -5357,18 +5361,18 @@ impl App {
                 ui.separator();
                 ui.add_space(2.0);
                 ui.label(
-                    RichText::new("NORMALIZACIÓN DE VOLUMEN")
+                    RichText::new(crate::i18n::tr("NORMALIZACIÓN DE VOLUMEN"))
                         .size(9.0)
                         .color(self.theme.text_secondary),
                 );
                 if ui
-                    .checkbox(&mut normalize, "Igualar el volumen entre pistas")
+                    .checkbox(&mut normalize, crate::i18n::tr("Igualar el volumen entre pistas"))
                     .changed()
                 {
                     changed = true;
                 }
                 ui.label(
-                    RichText::new("Usa la etiqueta ReplayGain de cada archivo. Las pistas sin etiqueta suenan igual que antes.")
+                    RichText::new(crate::i18n::tr("Usa la etiqueta ReplayGain de cada archivo. Las pistas sin etiqueta suenan igual que antes."))
                         .size(9.5)
                         .color(self.theme.text_secondary),
                 );
@@ -5395,7 +5399,7 @@ impl App {
             return;
         }
         let mut open = true;
-        egui::Window::new("Apariencia")
+        egui::Window::new(crate::i18n::tr("Apariencia"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -5406,15 +5410,15 @@ impl App {
                 self.ui_appearance_controls(ui, actions);
 
                 ui.add_space(12.0);
-                appearance_label(ui, "FOTO DE FONDO", &self.theme);
+                appearance_label(ui, crate::i18n::tr("FOTO DE FONDO"), &self.theme);
                 ui.horizontal(|ui| {
                     let width = (ui.available_width() - 92.0).max(100.0);
                     ui.add(
                         egui::TextEdit::singleline(&mut self.bg_input)
-                            .hint_text("Imagen, GIF o vídeo corto…")
+                            .hint_text(crate::i18n::tr("Imagen, GIF o vídeo corto…"))
                             .desired_width(width),
                     );
-                    if appearance_chip(ui, "Aplicar", false, self.theme.accent, &self.theme)
+                    if appearance_chip(ui, crate::i18n::tr("Aplicar"), false, self.theme.accent, &self.theme)
                         .clicked()
                     {
                         actions.push(Action::SetBackground(Some(self.bg_input.clone())));
@@ -5427,7 +5431,7 @@ impl App {
                             egui::Slider::new(&mut opacity, 5.0..=100.0)
                                 .max_decimals(0)
                                 .suffix(" %")
-                                .text("Visibilidad"),
+                                .text(crate::i18n::tr("Visibilidad")),
                         )
                         .changed()
                     {
@@ -5437,7 +5441,7 @@ impl App {
                     if ui
                         .checkbox(
                             &mut use_colors,
-                            RichText::new("Usar los colores de la foto en el tema")
+                            RichText::new(crate::i18n::tr("Usar los colores de la foto en el tema"))
                                 .size(10.0)
                                 .color(self.theme.text_secondary),
                         )
@@ -5461,13 +5465,13 @@ impl App {
                                 self.theme.accent_secondary,
                             );
                             ui.label(
-                                RichText::new("Acento y fondos sacados de la foto")
+                                RichText::new(crate::i18n::tr("Acento y fondos sacados de la foto"))
                                     .size(9.0)
                                     .color(self.theme.text_secondary),
                             );
                         });
                     }
-                    if appearance_chip(ui, "Quitar fondo", false, self.theme.accent, &self.theme)
+                    if appearance_chip(ui, crate::i18n::tr("Quitar fondo"), false, self.theme.accent, &self.theme)
                         .clicked()
                     {
                         actions.push(Action::SetBackground(None));
@@ -5475,7 +5479,7 @@ impl App {
                 } else {
                     ui.label(
                         RichText::new(
-                            "Ruta de una imagen, GIF o vídeo de hasta 10 s. El fondo cubre el panel sin deformarse.",
+                            crate::i18n::tr("Ruta de una imagen, GIF o vídeo de hasta 10 s. El fondo cubre el panel sin deformarse."),
                         )
                         .size(9.0)
                         .color(self.theme.text_secondary),
@@ -5483,15 +5487,15 @@ impl App {
                 }
 
                 ui.add_space(12.0);
-                appearance_label(ui, "TEMAS GUARDADOS", &self.theme);
+                appearance_label(ui, crate::i18n::tr("TEMAS GUARDADOS"), &self.theme);
                 ui.horizontal(|ui| {
                     let width = (ui.available_width() - 122.0).max(100.0);
                     ui.add(
                         egui::TextEdit::singleline(&mut self.theme_name_input)
-                            .hint_text("Nombre del tema…")
+                            .hint_text(crate::i18n::tr("Nombre del tema…"))
                             .desired_width(width),
                     );
-                    if appearance_chip(ui, "Guardar actual", false, self.theme.accent, &self.theme)
+                    if appearance_chip(ui, crate::i18n::tr("Guardar actual"), false, self.theme.accent, &self.theme)
                         .clicked()
                     {
                         actions.push(Action::SaveTheme(self.theme_name_input.clone()));
@@ -5501,10 +5505,10 @@ impl App {
                     let width = (ui.available_width() - 92.0).max(100.0);
                     ui.add(
                         egui::TextEdit::singleline(&mut self.theme_import_input)
-                            .hint_text("Ruta de imagen para importar…")
+                            .hint_text(crate::i18n::tr("Ruta de imagen para importar…"))
                             .desired_width(width),
                     );
-                    if appearance_chip(ui, "Importar", false, self.theme.accent, &self.theme)
+                    if appearance_chip(ui, crate::i18n::tr("Importar"), false, self.theme.accent, &self.theme)
                         .clicked()
                     {
                         actions.push(Action::ImportTheme {
@@ -5515,14 +5519,14 @@ impl App {
                 });
                 ui.label(
                     RichText::new(
-                        "Guarda la apariencia actual o importa una imagen: se extraen sus colores y queda como tema seleccionable.",
+                        crate::i18n::tr("Guarda la apariencia actual o importa una imagen: se extraen sus colores y queda como tema seleccionable."),
                     )
                     .size(9.0)
                     .color(self.theme.text_secondary),
                 );
                 if self.saved_themes.is_empty() {
                     ui.label(
-                        RichText::new("Aún no hay temas guardados.")
+                        RichText::new(crate::i18n::tr("Aún no hay temas guardados."))
                             .size(9.5)
                             .color(self.theme.text_secondary),
                     );
@@ -5557,12 +5561,12 @@ impl App {
                             ui.label(
                                 RichText::new(&saved.name).size(10.0).color(self.theme.text),
                             );
-                            if appearance_chip(ui, "Aplicar", false, self.theme.accent, &self.theme)
+                            if appearance_chip(ui, crate::i18n::tr("Aplicar"), false, self.theme.accent, &self.theme)
                                 .clicked()
                             {
                                 actions.push(Action::ApplyTheme(index));
                             }
-                            if appearance_chip(ui, "Borrar", false, self.theme.accent, &self.theme)
+                            if appearance_chip(ui, crate::i18n::tr("Borrar"), false, self.theme.accent, &self.theme)
                                 .clicked()
                             {
                                 actions.push(Action::DeleteTheme(index));
@@ -5576,20 +5580,20 @@ impl App {
                 let (text, color) = match &self.presence_status {
                     PresenceStatus::Disabled => (
                         String::from(
-                            "Sin client id: crea ~/.config/music-player/discord_client_id con el id de tu aplicación.",
+                            crate::i18n::tr("Sin client id: crea ~/.config/music-player/discord_client_id con el id de tu aplicación."),
                         ),
                         self.theme.text_secondary,
                     ),
                     PresenceStatus::Connecting => (
-                        String::from("Conectando con Discord…"),
+                        String::from(crate::i18n::tr("Conectando con Discord…")),
                         self.theme.text_secondary,
                     ),
                     PresenceStatus::Connected => (
-                        String::from("Conectado: la canción se muestra en tu perfil."),
+                        String::from(crate::i18n::tr("Conectado: la canción se muestra en tu perfil.")),
                         self.theme.accent,
                     ),
                     PresenceStatus::Error(err) => (
-                        format!("Sin conexión: {err}"),
+                        crate::i18n::trf("Sin conexión: {err}", &[crate::i18n::Arg::Named("err", &(err))]),
                         Color32::from_rgb(236, 128, 128),
                     ),
                 };
@@ -5597,7 +5601,7 @@ impl App {
 
                 ui.add_space(10.0);
                 ui.label(
-                    RichText::new("Los cambios se aplican al instante y se guardan solos.")
+                    RichText::new(crate::i18n::tr("Los cambios se aplican al instante y se guardan solos."))
                         .size(9.0)
                         .color(self.theme.text_secondary),
                 );
@@ -5611,7 +5615,7 @@ impl App {
             return;
         }
         let mut open = true;
-        egui::Window::new("Atajos de teclado")
+        egui::Window::new(crate::i18n::tr("Atajos de teclado"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -5619,27 +5623,27 @@ impl App {
             .show(ctx, |ui| {
                 for (title, rows) in [
                     (
-                        "REPRODUCCIÓN",
+                        crate::i18n::tr("REPRODUCCIÓN"),
                         &[
-                            ("Espacio", "Reproducir o pausar"),
-                            ("Ctrl + ← / →", "Pista anterior o siguiente"),
-                            ("← / →", "Retroceder o avanzar 5 s"),
-                            ("Mayús + ← / →", "Retroceder o avanzar 30 s"),
-                            ("Ctrl + ↑ / ↓", "Subir o bajar el volumen"),
-                            ("Teclas multimedia", "Funcionan aunque la ventana no tenga foco"),
+                            (crate::i18n::tr("Espacio"), crate::i18n::tr("Reproducir o pausar")),
+                            (crate::i18n::tr("Ctrl + ← / →"), crate::i18n::tr("Pista anterior o siguiente")),
+                            ("← / →", crate::i18n::tr("Retroceder o avanzar 5 s")),
+                            (crate::i18n::tr("Mayús + ← / →"), crate::i18n::tr("Retroceder o avanzar 30 s")),
+                            (crate::i18n::tr("Ctrl + ↑ / ↓"), crate::i18n::tr("Subir o bajar el volumen")),
+                            (crate::i18n::tr("Teclas multimedia"), crate::i18n::tr("Funcionan aunque la ventana no tenga foco")),
                         ][..],
                     ),
                     (
-                        "NAVEGACIÓN",
+                        crate::i18n::tr("NAVEGACIÓN"),
                         &[
-                            ("Ctrl + F", "Ir al buscador"),
-                            ("1 … 6", "Inicio, Biblioteca, Álbumes, Artistas, Cola e Historial"),
-                            ("S", "Activar o desactivar el aleatorio"),
-                            ("R", "Cambiar el modo de repetición"),
-                            ("T", "Alternar tema claro y oscuro"),
-                            ("F1", "Mostrar u ocultar esta ventana"),
-                            ("F11", "Alternar pantalla completa"),
-                            ("Esc", "Salir de pantalla completa, cerrar «Ahora suena» o las ventanas"),
+                            (crate::i18n::tr("Ctrl + F"), crate::i18n::tr("Ir al buscador")),
+                            ("1 … 6", crate::i18n::tr("Inicio, Biblioteca, Álbumes, Artistas, Cola e Historial")),
+                            ("S", crate::i18n::tr("Activar o desactivar el aleatorio")),
+                            ("R", crate::i18n::tr("Cambiar el modo de repetición")),
+                            ("T", crate::i18n::tr("Alternar tema claro y oscuro")),
+                            ("F1", crate::i18n::tr("Mostrar u ocultar esta ventana")),
+                            ("F11", crate::i18n::tr("Alternar pantalla completa")),
+                            (crate::i18n::tr("Esc"), crate::i18n::tr("Salir de pantalla completa, cerrar «Ahora suena» o las ventanas")),
                         ][..],
                     ),
                 ] {
@@ -5684,7 +5688,7 @@ impl App {
         let status = self.lyrics_status.clone();
         let loading = self.lyrics_rx.is_some();
         let mut scrolled = self.lyrics_scrolled;
-        egui::Window::new("Letras")
+        egui::Window::new(crate::i18n::tr("Letras"))
             .open(&mut open)
             .collapsible(true)
             .resizable(true)
@@ -5732,7 +5736,7 @@ impl App {
                         }
                         ui.label(
                             RichText::new(
-                                status.unwrap_or_else(|| String::from("Sin letras disponibles.")),
+                                status.unwrap_or_else(|| String::from(crate::i18n::tr("Sin letras disponibles."))),
                             )
                             .size(12.0)
                             .color(self.theme.text_secondary),
@@ -5740,7 +5744,7 @@ impl App {
                     });
                     if !loading {
                         ui.add_space(6.0);
-                        if ui.button("Buscar en LRCLIB").clicked() {
+                        if ui.button(crate::i18n::tr("Buscar en LRCLIB")).clicked() {
                             let path = self.lyrics_for.clone();
                             if let Some(entry) = path.and_then(|path| {
                                 self.st
@@ -5766,58 +5770,58 @@ impl App {
             return;
         };
         let mut open = true;
-        egui::Window::new("Editar etiquetas")
+        egui::Window::new(crate::i18n::tr("Editar etiquetas"))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
             .default_width(360.0)
             .show(ctx, |ui| {
                 ui.label(
-                    RichText::new("Título")
+                    RichText::new(crate::i18n::tr("Título"))
                         .size(9.5)
                         .color(self.theme.text_secondary),
                 );
                 ui.text_edit_singleline(&mut self.tag_title);
                 ui.label(
-                    RichText::new("Artista")
+                    RichText::new(crate::i18n::tr("Artista"))
                         .size(9.5)
                         .color(self.theme.text_secondary),
                 );
                 ui.text_edit_singleline(&mut self.tag_artist);
                 ui.label(
-                    RichText::new("Álbum")
+                    RichText::new(crate::i18n::tr("Álbum"))
                         .size(9.5)
                         .color(self.theme.text_secondary),
                 );
                 ui.text_edit_singleline(&mut self.tag_album);
                 ui.label(
-                    RichText::new("Carátula (ruta a imagen)")
+                    RichText::new(crate::i18n::tr("Carátula (ruta a imagen)"))
                         .size(9.5)
                         .color(self.theme.text_secondary),
                 );
                 ui.text_edit_singleline(&mut self.tag_cover_input);
-                if ui.button("Cargar carátula").clicked() {
+                if ui.button(crate::i18n::tr("Cargar carátula")).clicked() {
                     if let Ok(bytes) = std::fs::read(self.tag_cover_input.trim()) {
                         self.tag_cover_bytes = Some(bytes);
-                        self.status = Some(String::from("Carátula cargada."));
+                        self.status = Some(String::from(crate::i18n::tr("Carátula cargada.")));
                     } else {
-                        self.status = Some(String::from("No se pudo leer la imagen."));
+                        self.status = Some(String::from(crate::i18n::tr("No se pudo leer la imagen.")));
                     }
                 }
                 if self.cover_rx.is_none()
                     && ui
-                        .button("Buscar carátula")
-                        .on_hover_text("Busca en iTunes con el título y el artista de arriba")
+                        .button(crate::i18n::tr("Buscar carátula"))
+                        .on_hover_text(crate::i18n::tr("Busca en iTunes con el título y el artista de arriba"))
                         .clicked()
                 {
                     actions.push(Action::FetchCover(index));
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if accent_button(ui, "Guardar", &self.theme).clicked() {
+                    if accent_button(ui, crate::i18n::tr("Guardar"), &self.theme).clicked() {
                         actions.push(Action::SaveTagEditor);
                     }
-                    if ui.button("Cerrar").clicked() {
+                    if ui.button(crate::i18n::tr("Cerrar")).clicked() {
                         actions.push(Action::CloseTagEditor);
                     }
                 });
@@ -5832,19 +5836,19 @@ impl App {
             return;
         }
         let mut open = true;
-        egui::Window::new("Temporizador")
+        egui::Window::new(crate::i18n::tr("Temporizador"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .default_width(286.0)
             .show(ctx, |ui| {
                 ui.label(
-                    RichText::new("Detener la música dentro de…")
+                    RichText::new(crate::i18n::tr("Detener la música dentro de…"))
                         .size(10.0)
                         .color(self.theme.text_secondary),
                 );
                 ui.label(
-                    RichText::new("En los últimos 8 segundos el volumen baja poco a poco.")
+                    RichText::new(crate::i18n::tr("En los últimos 8 segundos el volumen baja poco a poco."))
                         .size(10.0)
                         .color(self.theme.text_secondary),
                 );
@@ -5852,9 +5856,9 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     for minutes in [5_u32, 10, 15, 30, 45, 60, 90] {
                         let label = if minutes == 60 {
-                            String::from("1 h")
+                            String::from(crate::i18n::tr("1 h"))
                         } else {
-                            format!("{minutes} min")
+                            crate::i18n::trf("{minutes} min", &[crate::i18n::Arg::Named("minutes", &(minutes))])
                         };
                         if appearance_chip(ui, &label, false, self.theme.accent, &self.theme)
                             .clicked()
@@ -5868,11 +5872,11 @@ impl App {
                     Some(at) => {
                         let left = at.saturating_duration_since(Instant::now());
                         ui.label(
-                            RichText::new(format!("Quedan {}", fmt_time(left.as_secs_f64())))
+                            RichText::new(crate::i18n::trf("Quedan {}", &[crate::i18n::Arg::Pos(&(fmt_time(left.as_secs_f64())))]))
                                 .size(11.0)
                                 .color(self.theme.accent),
                         );
-                        if appearance_chip(ui, "Desactivar", true, self.theme.accent, &self.theme)
+                        if appearance_chip(ui, crate::i18n::tr("Desactivar"), true, self.theme.accent, &self.theme)
                             .clicked()
                         {
                             actions.push(Action::SetSleepTimer(None));
@@ -5880,7 +5884,7 @@ impl App {
                     }
                     None => {
                         ui.label(
-                            RichText::new("Sin temporizador.")
+                            RichText::new(crate::i18n::tr("Sin temporizador."))
                                 .size(10.0)
                                 .color(self.theme.text_secondary),
                         );
@@ -5980,7 +5984,7 @@ impl App {
             match load_gif(ctx, file) {
                 Some(gif) => self.bg_gif = Some(gif),
                 None => {
-                    self.status = Some(String::from("No se pudo abrir ese GIF de fondo."));
+                    self.status = Some(String::from(crate::i18n::tr("No se pudo abrir ese GIF de fondo.")));
                 }
             }
         } else if is_video_path(file) {
@@ -5995,7 +5999,7 @@ impl App {
                     self.bg_blur = blur;
                 }
                 None => {
-                    self.status = Some(String::from("No se pudo abrir la imagen de fondo."));
+                    self.status = Some(String::from(crate::i18n::tr("No se pudo abrir la imagen de fondo.")));
                 }
             }
         }
@@ -6019,15 +6023,15 @@ impl App {
                 ui.label(RichText::new(pending.body).size(12.0).color(self.theme.text));
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
-                    if appearance_chip(ui, "Cancelar", false, self.theme.accent, &self.theme)
+                    if appearance_chip(ui, crate::i18n::tr("Cancelar"), false, self.theme.accent, &self.theme)
                         .clicked()
                     {
                         cancelled = true;
                     }
                     let confirm_label = if matches!(pending.action, Action::ConfirmImportBackup(_)) {
-                        "Sí, importar"
+                        crate::i18n::tr("Sí, importar")
                     } else {
-                        "Sí, quitar"
+                        crate::i18n::tr("Sí, quitar")
                     };
                     if danger_chip(ui, confirm_label).clicked() {
                         confirmed = true;
@@ -6073,14 +6077,14 @@ impl App {
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
-                            RichText::new(format!("{} seleccionadas", self.selection.len()))
+                            RichText::new(crate::i18n::trf("{} seleccionadas", &[crate::i18n::Arg::Pos(&(self.selection.len()))]))
                                 .size(11.0)
                                 .color(self.theme.text),
                         );
                         ui.add_space(4.0);
                         if appearance_chip(
                             ui,
-                            "Reproducir",
+                            crate::i18n::tr("Reproducir"),
                             false,
                             self.theme.accent,
                             &self.theme,
@@ -6091,7 +6095,7 @@ impl App {
                         }
                         if appearance_chip(
                             ui,
-                            "Añadir a playlist",
+                            crate::i18n::tr("Añadir a playlist"),
                             false,
                             self.theme.accent,
                             &self.theme,
@@ -6100,12 +6104,12 @@ impl App {
                         {
                             actions.push(Action::AddSelectedToPlaylist);
                         }
-                        if danger_chip(ui, "Quitar de la biblioteca").clicked() {
+                        if danger_chip(ui, crate::i18n::tr("Quitar de la biblioteca")).clicked() {
                             actions.push(Action::RemoveSelected);
                         }
                         if appearance_chip(
                             ui,
-                            "Quitar selección",
+                            crate::i18n::tr("Quitar selección"),
                             false,
                             self.theme.accent,
                             &self.theme,
@@ -6135,7 +6139,7 @@ impl App {
             painter.text(
                 egui::pos2(header.left() + 92.0, header.center().y),
                 Align2::LEFT_CENTER,
-                "TÍTULO",
+                crate::i18n::tr("TÍTULO"),
                 font.clone(),
                 color,
             );
@@ -6143,7 +6147,7 @@ impl App {
                 painter.text(
                     egui::pos2(header.right() - 320.0, header.center().y),
                     Align2::LEFT_CENTER,
-                    "ÁLBUM",
+                    crate::i18n::tr("ÁLBUM"),
                     font.clone(),
                     color,
                 );
@@ -6160,7 +6164,7 @@ impl App {
                     header.center().y,
                 ),
                 Align2::RIGHT_CENTER,
-                "DURACIÓN",
+                crate::i18n::tr("DURACIÓN"),
                 font,
                 color,
             );
@@ -6432,11 +6436,11 @@ impl App {
                         );
                         let (tooltip, menu_label) = match remove {
                             Action::RemovePlaylistTrack(..) => {
-                                ("Quitar de la playlist", "Quitar de la playlist")
+                                (crate::i18n::tr("Quitar de la playlist"), crate::i18n::tr("Quitar de la playlist"))
                             }
                             _ => (
-                                "Quitar de la biblioteca (el archivo no se borra)",
-                                "Quitar de la biblioteca",
+                                crate::i18n::tr("Quitar de la biblioteca (el archivo no se borra)"),
+                                crate::i18n::tr("Quitar de la biblioteca"),
                             ),
                         };
                         let trash_response = trash_response.a11y(tooltip);
@@ -6451,11 +6455,11 @@ impl App {
                         // Misma acción con el botón derecho, más fácil de encontrar.
                         response.context_menu(|ui| {
                             if let Some(lib) = row.lib_idx {
-                                if ui.button("Reproducir a continuación").clicked() {
+                                if ui.button(crate::i18n::tr("Reproducir a continuación")).clicked() {
                                     actions.push(Action::PlayNext(lib));
                                     ui.close();
                                 }
-                                if ui.button("Añadir al final de la cola").clicked() {
+                                if ui.button(crate::i18n::tr("Añadir al final de la cola")).clicked() {
                                     actions.push(Action::AddToQueue(lib));
                                     ui.close();
                                 }
@@ -6466,19 +6470,19 @@ impl App {
                                     &self.st.library[index].path,
                                 );
                                 let label = if is_fav {
-                                    "Quitar de favoritos"
+                                    crate::i18n::tr("Quitar de favoritos")
                                 } else {
-                                    "Marcar como favorito"
+                                    crate::i18n::tr("Marcar como favorito")
                                 };
                                 if ui.button(label).clicked() {
                                     actions.push(Action::ToggleFavorite(index));
                                     ui.close();
                                 }
-                                if ui.button("Ver letras").clicked() {
+                                if ui.button(crate::i18n::tr("Ver letras")).clicked() {
                                     actions.push(Action::ViewLyrics(index));
                                     ui.close();
                                 }
-                                if ui.button("Editar etiquetas").clicked() {
+                                if ui.button(crate::i18n::tr("Editar etiquetas")).clicked() {
                                     actions.push(Action::OpenTagEditor(index));
                                     ui.close();
                                 }
@@ -6521,7 +6525,7 @@ impl App {
 
                     let plus_response =
                         ui.interact(plus_rect, response.id.with("add-click"), Sense::click())
-                            .a11y("Añadir a la playlist");
+                            .a11y(crate::i18n::tr("Añadir a la playlist"));
                     if plus_response
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .clicked()

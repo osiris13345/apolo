@@ -22,11 +22,11 @@ impl Tray {
     /// Crea el icono con su menú. Devuelve `None` si no hay bandeja.
     pub fn start() -> Option<Self> {
         let menu = Menu::new();
-        let show = MenuItem::with_id("tray-show", "Mostrar APOLO", true, None);
-        let prev = MenuItem::with_id("tray-prev", "Anterior", true, None);
+        let show = MenuItem::with_id("tray-show", crate::i18n::tr("Mostrar APOLO"), true, None);
+        let prev = MenuItem::with_id("tray-prev", crate::i18n::tr("Anterior"), true, None);
         let toggle = MenuItem::with_id("tray-toggle", "Reproducir/Pausa", true, None);
-        let next = MenuItem::with_id("tray-next", "Siguiente", true, None);
-        let quit = MenuItem::with_id("tray-quit", "Salir", true, None);
+        let next = MenuItem::with_id("tray-next", crate::i18n::tr("Siguiente"), true, None);
+        let quit = MenuItem::with_id("tray-quit", crate::i18n::tr("Salir"), true, None);
         let separator = PredefinedMenuItem::separator();
         menu.append_items(&[&show, &prev, &toggle, &next, &separator, &quit])
             .ok()?;
@@ -50,7 +50,7 @@ impl Tray {
     /// Cambia la etiqueta del botón según el estado de reproducción.
     pub fn set_playing(&self, playing: bool) {
         self.toggle
-            .set_text(if playing { "Pausa" } else { "Reproducir" });
+            .set_text(if playing { crate::i18n::tr("Pausa") } else { crate::i18n::tr("Reproducir") });
     }
 
     /// Recoge los clics del icono y del menú y los convierte en acciones.

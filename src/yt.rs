@@ -226,7 +226,7 @@ fn mark_checked() {
 fn download_managed() -> Result<(), String> {
     let dir = bin_dir();
     std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
+        .map_err(|e| crate::i18n::trf("no se pudo crear {}: {e}", &[crate::i18n::Arg::Pos(&(dir.display())), crate::i18n::Arg::Named("e", &(e))]))?;
     let target = managed_path();
     #[cfg(windows)]
     let temp = dir.join(format!("yt-dlp-nuevo-{}.exe", std::process::id()));
@@ -243,7 +243,7 @@ fn download_managed() -> Result<(), String> {
         .arg(&temp)
         .arg(asset_url())
         .status()
-        .map_err(|e| format!("no se pudo ejecutar curl: {e}"))?;
+        .map_err(|e| crate::i18n::trf("no se pudo ejecutar curl: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
     #[cfg(windows)]
     let mut downloaded = status.success();
     #[cfg(not(windows))]
@@ -267,7 +267,7 @@ fn download_managed() -> Result<(), String> {
     if !downloaded {
         let _ = std::fs::remove_file(&temp);
         return Err(String::from(
-            "la descarga de yt-dlp falló (¿sin conexión?)",
+            crate::i18n::tr("la descarga de yt-dlp falló (¿sin conexión?)"),
         ));
     }
 
@@ -275,14 +275,14 @@ fn download_managed() -> Result<(), String> {
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| format!("no se pudo hacer ejecutable el yt-dlp nuevo: {e}"))?;
+            .map_err(|e| crate::i18n::trf("no se pudo hacer ejecutable el yt-dlp nuevo: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
     }
 
     // Antes de sustituir nada, comprobar que el archivo nuevo arranca.
     if version_of(&temp).is_none() {
         let _ = std::fs::remove_file(&temp);
         return Err(String::from(
-            "el yt-dlp descargado no arranca; no se ha sustituido el anterior",
+            crate::i18n::tr("el yt-dlp descargado no arranca; no se ha sustituido el anterior"),
         ));
     }
 
@@ -290,10 +290,10 @@ fn download_managed() -> Result<(), String> {
     // actualizar mientras hay una descarga, pero si falla se informa.
     if target.exists() {
         std::fs::remove_file(&target)
-            .map_err(|e| format!("no se pudo reemplazar el yt-dlp anterior: {e}"))?;
+            .map_err(|e| crate::i18n::trf("no se pudo reemplazar el yt-dlp anterior: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
     }
     std::fs::rename(&temp, &target)
-        .map_err(|e| format!("no se pudo instalar el yt-dlp nuevo: {e}"))?;
+        .map_err(|e| crate::i18n::trf("no se pudo instalar el yt-dlp nuevo: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
     Ok(())
 }
 
@@ -307,7 +307,7 @@ pub fn update() -> Result<Update, String> {
         let output = Command::new(&managed)
             .arg("-U")
             .output()
-            .map_err(|e| format!("no se pudo ejecutar yt-dlp -U: {e}"))?;
+            .map_err(|e| crate::i18n::trf("no se pudo ejecutar yt-dlp -U: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
         if !output.status.success() {
             // Una copia instalada por pip/apt no se puede autoactualizar;
             // se reinstala desde la release oficial.
@@ -318,7 +318,7 @@ pub fn update() -> Result<Update, String> {
     }
 
     let new = version_of(&managed).ok_or_else(|| {
-        String::from("la copia nueva de yt-dlp no responde a --version")
+        String::from(crate::i18n::tr("la copia nueva de yt-dlp no responde a --version"))
     })?;
     mark_checked();
     Ok(Update { old, new })
@@ -348,7 +348,7 @@ fn last_error_line(stderr: &str) -> String {
         .lines()
         .rev()
         .find(|line| !line.trim().is_empty())
-        .unwrap_or("error desconocido")
+        .unwrap_or(crate::i18n::tr("error desconocido"))
         .trim()
         .to_string()
 }
@@ -358,7 +358,7 @@ fn last_error_line(stderr: &str) -> String {
 pub fn run(args: &[String]) -> Result<Output, String> {
     let output = command(args)
         .output()
-        .map_err(|e| format!("no se pudo ejecutar yt-dlp: {e}"))?;
+        .map_err(|e| crate::i18n::trf("no se pudo ejecutar yt-dlp: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
     if output.status.success() {
         return Ok(output);
     }
@@ -367,7 +367,7 @@ pub fn run(args: &[String]) -> Result<Output, String> {
     if managed_path().is_file() && looks_outdated(&stderr) && update().is_ok() {
         let retry = command(args)
             .output()
-            .map_err(|e| format!("no se pudo ejecutar yt-dlp: {e}"))?;
+            .map_err(|e| crate::i18n::trf("no se pudo ejecutar yt-dlp: {e}", &[crate::i18n::Arg::Named("e", &(e))]))?;
         if retry.status.success() {
             return Ok(retry);
         }
