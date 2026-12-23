@@ -1680,53 +1680,8 @@ impl App {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        // Marca.
-                        ui.horizontal(|ui| {
-                            let (rect, _) =
-                                ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-                            match logo_id {
-                                Some(id) => {
-                                    ui.painter().image(
-                                        id,
-                                        rect,
-                                        Rect::from_min_max(
-                                            egui::pos2(0.0, 0.0),
-                                            egui::pos2(1.0, 1.0),
-                                        ),
-                                        Color32::WHITE,
-                                    );
-                                }
-                                None => {
-                                    gradient_block(
-                                        ui.painter(),
-                                        rect,
-                                        self.theme.accent,
-                                        self.theme.accent_secondary,
-                                        9.0,
-                                    );
-                                    paint_icon(
-                                        ui.painter(),
-                                        Rect::from_center_size(
-                                            rect.center(),
-                                            Vec2::splat(15.0),
-                                        ),
-                                        Icon::MusicNote,
-                                        Color32::WHITE,
-                                    );
-                                }
-                            }
-                            ui.add_space(2.0);
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new("APOLO").size(13.5).strong());
-                                ui.label(
-                                    RichText::new(format!("{APP_VERSION} · {APP_CODENAME}"))
-                                        .size(9.0)
-                                        .color(self.theme.text_secondary),
-                                );
-                            });
-                        });
-
-                        ui.add_space(16.0);
+                        // La marca ya está en la barra superior; aquí no se repite.
+                        let _ = logo_id;
 
                         let views = [
                             (View::Home, Icon::Home, "Inicio"),
@@ -2095,83 +2050,89 @@ impl App {
                             {
                                 actions.push(Action::RepairYtTitles);
                             }
-                        });
 
-                        ui.add_space(4.0);
-                        if let Some((done, total)) = self.cover_progress {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.label(
-                                    RichText::new(format!("Buscando carátulas {done}/{total}…"))
-                                        .size(10.0)
-                                        .color(self.theme.text_secondary),
-                                );
-                            });
-                        } else if self.cover_rx.is_none()
-                            && appearance_chip(
-                                ui,
-                                "Buscar carátulas que faltan",
-                                false,
-                                self.theme.text,
-                                &self.theme,
-                            )
-                            .on_hover_text(
-                                "Busca en iTunes las carátulas que faltan y las guarda junto a cada pista",
-                            )
-                            .clicked()
-                        {
-                            actions.push(Action::FetchMissingCovers);
-                        }
+                            // Carátulas que faltan y copia de seguridad: también
+                            // bajo «Más» para dejar la barra lateral limpia.
+                            ui.add_space(4.0);
+                            if let Some((done, total)) = self.cover_progress {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    ui.label(
+                                        RichText::new(format!("Buscando carátulas {done}/{total}…"))
+                                            .size(10.0)
+                                            .color(self.theme.text_secondary),
+                                    );
+                                });
+                            } else if self.cover_rx.is_none()
+                                && appearance_chip(
+                                    ui,
+                                    "Buscar carátulas que faltan",
+                                    false,
+                                    self.theme.text,
+                                    &self.theme,
+                                )
+                                .on_hover_text(
+                                    "Busca en iTunes las carátulas que faltan y las guarda junto a cada pista",
+                                )
+                                .clicked()
+                            {
+                                actions.push(Action::FetchMissingCovers);
+                            }
 
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new("COPIA DE SEGURIDAD")
-                                .size(9.0)
-                                .color(self.theme.text_secondary),
-                        );
-                        egui::Frame::new()
-                            .fill(self.theme.card_background)
-                            .stroke(egui::Stroke::new(
-                                1.0_f32,
-                                self.theme.text.gamma_multiply(0.20),
-                            ))
-                            .corner_radius(egui::CornerRadius::same(9))
-                            .inner_margin(egui::Margin::symmetric(9, 5))
-                            .show(ui, |ui| {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.backup_input)
-                                        .hint_text("Ruta del .zip (vacío = apolo-copia.zip en datos)…")
-                                        .desired_width(f32::INFINITY)
-                                        .frame(false),
-                                );
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new("COPIA DE SEGURIDAD")
+                                    .size(9.0)
+                                    .color(self.theme.text_secondary),
+                            );
+                            egui::Frame::new()
+                                .fill(self.theme.card_background)
+                                .stroke(egui::Stroke::new(
+                                    1.0_f32,
+                                    self.theme.text.gamma_multiply(0.20),
+                                ))
+                                .corner_radius(egui::CornerRadius::same(9))
+                                .inner_margin(egui::Margin::symmetric(9, 5))
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.backup_input)
+                                            .hint_text(
+                                                "Ruta del .zip (vacío = apolo-copia.zip en datos)…",
+                                            )
+                                            .desired_width(f32::INFINITY)
+                                            .frame(false),
+                                    );
+                                });
+                            ui.horizontal_wrapped(|ui| {
+                                if appearance_chip(
+                                    ui,
+                                    "Exportar copia",
+                                    false,
+                                    self.theme.accent,
+                                    &self.theme,
+                                )
+                                .on_hover_text(
+                                    "Crea un zip con biblioteca, playlists, cola, ajustes, audio, favoritos, estadísticas, historial y letras",
+                                )
+                                .clicked()
+                                {
+                                    actions.push(Action::ExportBackup(self.backup_input.clone()));
+                                }
+                                if appearance_chip(
+                                    ui,
+                                    "Importar copia",
+                                    false,
+                                    self.theme.accent,
+                                    &self.theme,
+                                )
+                                .on_hover_text(
+                                    "Sustituye los datos actuales por los de un zip de copia; pide confirmación",
+                                )
+                                .clicked()
+                                {
+                                    actions.push(Action::ImportBackup(self.backup_input.clone()));
+                                }
                             });
-                        ui.horizontal_wrapped(|ui| {
-                            if appearance_chip(
-                                ui,
-                                "Exportar copia",
-                                false,
-                                self.theme.accent,
-                                &self.theme,
-                            )
-                            .on_hover_text(
-                                "Crea un zip con biblioteca, playlists, cola, ajustes, audio, favoritos, estadísticas, historial y letras",
-                            )
-                            .clicked()
-                            {
-                                actions.push(Action::ExportBackup(self.backup_input.clone()));
-                            }
-                            if appearance_chip(
-                                ui,
-                                "Importar copia",
-                                false,
-                                self.theme.accent,
-                                &self.theme,
-                            )
-                            .on_hover_text("Sustituye los datos actuales por los de un zip de copia; pide confirmación")
-                            .clicked()
-                            {
-                                actions.push(Action::ImportBackup(self.backup_input.clone()));
-                            }
                         });
 
                         if !self.audio_ok {
@@ -3257,38 +3218,50 @@ impl App {
             if accent_button(ui, "🌅 Mix del día", &self.theme).clicked() && total > 0 {
                 actions.push(Action::DailyMix);
             }
-            ui.label(
-                RichText::new("Redescubre una canción que no has escuchado")
-                    .size(9.5)
-                    .color(self.theme.text_secondary),
-            );
         });
+        egui::Frame::new()
+            .fill(self.theme.card_background)
+            .corner_radius(egui::CornerRadius::same(9))
+            .inner_margin(egui::Margin::symmetric(10, 5))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new("Redescubre una canción que no has escuchado")
+                        .size(10.0)
+                        .color(self.theme.text_secondary),
+                );
+            });
         ui.add_space(6.0);
 
         // Cabecera del tablero: rótulo y botón de personalización.
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("TU INICIO")
-                    .size(9.0)
-                    .strong()
-                    .color(self.theme.text_secondary),
-            );
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                let label = if self.home_customize { "Cerrar" } else { "Personalizar" };
-                if appearance_chip(
-                    ui,
-                    label,
-                    self.home_customize,
-                    self.theme.accent,
-                    &self.theme,
-                )
-                .clicked()
-                {
-                    self.home_customize = !self.home_customize;
-                }
+        egui::Frame::new()
+            .fill(self.theme.card_background)
+            .corner_radius(egui::CornerRadius::same(9))
+            .inner_margin(egui::Margin::symmetric(10, 5))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("TU INICIO")
+                            .size(9.0)
+                            .strong()
+                            .color(self.theme.text),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        let label = if self.home_customize { "Cerrar" } else { "Personalizar" };
+                        if appearance_chip(
+                            ui,
+                            label,
+                            self.home_customize,
+                            self.theme.accent,
+                            &self.theme,
+                        )
+                        .clicked()
+                        {
+                            self.home_customize = !self.home_customize;
+                        }
+                    });
+                });
             });
-        });
         ui.add_space(10.0);
 
         if self.home_customize {
@@ -4314,20 +4287,28 @@ impl App {
             }
         });
         if !narrow {
-            ui.label(
-                RichText::new(
-                    "«Guardar M3U» exporta la cola; «Añadir M3U» suma a la cola las pistas de una lista (también vale .m3u8).",
-                )
-                .size(9.0)
-                .color(self.theme.text_secondary),
-            );
-            ui.label(
-                RichText::new(
-                    "En cada fila, el primer botón fija la pista como siguiente, ↑ ↓ la mueven y ✕ la quita. También puedes arrastrarlas.",
-                )
-                .size(9.0)
-                .color(self.theme.text_secondary),
-            );
+            // La ayuda va sobre una tarjeta para que se lea aunque el fondo
+            // de la app sea una imagen clara o con mucho detalle.
+            egui::Frame::new()
+                .fill(self.theme.card_background)
+                .corner_radius(egui::CornerRadius::same(9))
+                .inner_margin(egui::Margin::symmetric(10, 7))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(
+                            "«Guardar M3U» exporta la cola; «Añadir M3U» suma a la cola las pistas de una lista (también vale .m3u8).",
+                        )
+                        .size(10.0)
+                        .color(self.theme.text_secondary),
+                    );
+                    ui.label(
+                        RichText::new(
+                            "En cada fila, el primer botón fija la pista como siguiente, ↑ ↓ la mueven y ✕ la quita. También puedes arrastrarlas.",
+                        )
+                        .size(10.0)
+                        .color(self.theme.text_secondary),
+                    );
+                });
         }
         ui.add_space(8.0);
         self.track_list(ui, &rows, actions);
@@ -5893,6 +5874,18 @@ impl App {
                 ui.ctx()
                     .request_repaint_after(Duration::from_millis(33));
             }
+        }
+
+        // Velo suave del color del tema: los textos sueltos se leen sobre
+        // cualquier foto o vídeo, también en los temas claros.
+        let has_bg = self.bg_blur.is_some()
+            || self.bg_texture.is_some()
+            || self.bg_gif.is_some()
+            || self.bg_video.is_some();
+        if has_bg {
+            let bg = self.theme.background;
+            let veil = Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), 70);
+            painter.rect_filled(rect, 0.0, veil);
         }
     }
 

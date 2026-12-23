@@ -494,14 +494,14 @@
             <p class="kicker">Descargas</p>
             <h2>Descárgalo y dale al play.</h2>
           </div>
-          <p>Dos builds, misma música. La versión de Windows trae yt-dlp y ffmpeg; en Linux basta con el tar.gz.</p>
+          <p>Dos builds, misma música. La versión de Windows trae yt-dlp y ffmpeg; en Linux basta con el AppImage.</p>
         </div>
 
         <div class="cards">
           <article class="card">
             <span class="tag">Escritorio</span>
             <h3>APOLO para Windows</h3>
-            <p>Instalador con yt-dlp, ffmpeg y ffprobe incluidos. También hay portable y ejecutable suelto.</p>
+            <p>Instalador con yt-dlp, ffmpeg y ffprobe incluidos. También hay ejecutable suelto.</p>
             <a class="btn btn-primary" id="dl-primary" href="#descargas">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
               <span id="dl-primary-label">Elegir descarga</span>
@@ -512,7 +512,7 @@
           <article class="card">
             <span class="tag">Escritorio</span>
             <h3>APOLO para Linux</h3>
-            <p>tar.gz con binario, icono y <code>.desktop</code>. Verificado con <code>--check</code>.</p>
+            <p>AppImage o tar.gz con binario, icono y <code>.desktop</code>. Verificado con <code>--check</code>.</p>
             <a class="btn btn-primary" href="#asset-list">Ver archivos</a>
             <div class="meta"><span>Linux</span><span>x86_64</span></div>
           </article>
@@ -521,7 +521,7 @@
         <div class="dl-grid">
           <div class="dl-main">
             <div class="dl-top">
-              <span class="pill" id="rel-version">2.2.0</span>
+              <span class="pill" id="rel-version">2.2.1</span>
               <span id="rel-date">Deimos</span>
             </div>
             <h3 id="rel-title">APOLO 2.2 «Deimos»</h3>
@@ -698,7 +698,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
           <article class="release">
             <div class="ver">
               <span class="badge">Actual</span>
-              <strong>2.2.0 «Deimos»</strong>
+              <strong>2.2.1 «Deimos»</strong>
               <time>21 dic 2026</time>
             </div>
             <ul>
@@ -753,7 +753,7 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
         <div class="mock" role="img" aria-label="Esquema de la ventana de APOLO: barra lateral con Inicio, Biblioteca, Álbumes, Artistas, Cola, Historial y YouTube Music; tarjetas de Inicio y barra de reproducción">
           <div class="bar">
             <div class="dots"><i></i><i></i><i></i></div>
-            <span class="title">APOLO <b>2.2.0 · Deimos</b></span>
+            <span class="title">APOLO <b>2.2.1 · Deimos</b></span>
           </div>
           <div class="body">
             <nav class="side">
@@ -923,13 +923,14 @@ cargo build --release --target x86_64-pc-windows-gnu</code></pre>
     const REPO = "osiris13345/apolo";
 
     const FALLBACK = {
-      version: "2.2.0",
+      version: "2.2.1",
       title: "APOLO 2.2 «Deimos»",
       date: "Deimos",
       assets: [
-        { name: "APOLO-2.2-windows-x86_64-setup.exe", size: "110 MB", label: "Instalador · recomendado", platform: "windows" },
-        { name: "APOLO-2.2-linux-x86_64.tar.gz", size: "7,1 MB", label: "Binario, icono y .desktop", platform: "linux" },
-        { name: "APOLO-2.2-x86_64.exe", size: "9,4 MB", label: "Ejecutable suelto de Windows", platform: "windows" }
+        { name: "APOLO-2.2.1-windows-x86_64-setup.exe", size: "110 MB", label: "Instalador · recomendado", platform: "windows" },
+        { name: "APOLO-2.2.1-x86_64.AppImage", size: "7,5 MB", label: "AppImage · sin instalar", platform: "linux" },
+        { name: "APOLO-2.2.1-linux-x86_64.tar.gz", size: "7,1 MB", label: "Binario, icono y .desktop", platform: "linux" },
+        { name: "APOLO-2.2.1-x86_64.exe", size: "9,3 MB", label: "Ejecutable suelto de Windows", platform: "windows" }
       ]
     };
 

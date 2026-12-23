@@ -1,5 +1,22 @@
 # Cambios de APOLO
 
+## 2.2.1 «Deimos»
+
+### Interfaz
+
+- «Buscar carátulas que faltan» y «COPIA DE SEGURIDAD» pasan dentro de «Más». La barra lateral queda con «Escanear carpetas» y «Más».
+- La barra lateral ya no repite la marca «APOLO» de la barra superior; así cabe completa en pantallas bajas.
+- La ayuda de la cola («Guardar M3U», «Añadir M3U», atajos de las filas) y la de Inicio («Redescubre una canción…») van sobre tarjetas para leerse bien aunque el fondo sea una imagen clara o con detalle.
+- La foto o vídeo de fondo lleva un velo suave del color del tema, y «Tu inicio» va en tarjeta: así los textos sueltos se leen sobre fondos claros o con mucho detalle.
+
+### Linux
+
+- AppImage de la 2.2: `APOLO-2.2.1-x86_64.AppImage`, junto al tar.gz. La web lo vuelve a ofrecer como opción preferida.
+
+### Todo lo demás
+
+- Igual que la 2.2.0.
+
 ## 2.2.0 «Deimos»
 
 ### Mini-reproductor en la bandeja del sistema
